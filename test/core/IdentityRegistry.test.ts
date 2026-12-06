@@ -13,11 +13,12 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   ATTEST_PERMIT_TYPES,
   ATTR,
+  getAttestConsentDigest,
   getAttestPermitDomain,
   getAttestPermitMessage,
 } from "../../src/index.js";
 import type { IdentityRegistry } from "../../typechain-types/index.js";
-import { attestIdentity, signAttestPermit } from "../utils/attestation.js";
+import { attestIdentity, EMPTY_CONSENT_DIGEST, signAttestPermit } from "../utils/attestation.js";
 import { encryptIdentityAttributes, type Handle } from "../utils/encrypted-inputs.js";
 
 const { ethers, fhevm } = await network.create();
@@ -207,8 +208,84 @@ describe("IdentityRegistry", () => {
     });
 
     it("should emit IdentityAttested event", async () => {
-      const { tx } = await attestUser(user2, 2, false);
-      await expect(tx).to.emit(registry, "IdentityAttested").withArgs(user2.address);
+      const { tx, permit, encryptedAttributes } = await attestUser(user2, 2, false);
+      const permitHash = ethers.TypedDataEncoder.hash(
+        getAttestPermitDomain(domain.chainId, proxyAddress),
+        { AttestPermit: [...ATTEST_PERMIT_TYPES.AttestPermit] },
+        getAttestPermitMessage({
+          user: user2.address as `0x${string}`,
+          encryptedAttributes,
+          proofSetHash: permit.proofSetHash as `0x${string}`,
+          consentDigest: permit.consentDigest,
+          policyVersion: permit.policyVersion,
+          nonce: 0n,
+          deadline: BigInt(permit.deadline),
+        }),
+      );
+      await expect(tx)
+        .to.emit(registry, "IdentityAttested")
+        .withArgs(user2.address, 2n, permitHash);
+    });
+
+    it("rejects a different valid consent from the one authorized by the permit", async () => {
+      const holder = others[9];
+      const encryptedAttributes = await encryptFor(holder, 3, false);
+      const consent = await signConsent(holder, ATTR.ALL, 0n);
+      const altered = await signConsent(holder, ATTR.COMPLIANCE, 0n);
+      const consentDigest = ethers.keccak256(
+        ethers.AbiCoder.defaultAbiCoder().encode(
+          ["uint8", "bytes32", "bytes32", "uint8", "uint256"],
+          [consent.v, consent.r, consent.s, consent.attributeMask, consent.deadline],
+        ),
+      );
+      const input = {
+        registry,
+        registrar,
+        userAddress: holder.address,
+        encryptedAttributes,
+        consentDigest: consentDigest as `0x${string}`,
+      };
+      const permit = await signAttestPermit(ethers, input);
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(
+            permit,
+            altered.v,
+            altered.r,
+            altered.s,
+            altered.attributeMask,
+            altered.deadline,
+            encryptedAttributes,
+          ),
+      ).to.be.revertedWithCustomError(registry, "InvalidPermitConsent");
+      const modified = { ...permit, consentDigest: getAttestConsentDigest(altered) };
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(
+            modified,
+            altered.v,
+            altered.r,
+            altered.s,
+            altered.attributeMask,
+            altered.deadline,
+            encryptedAttributes,
+          ),
+      ).to.be.revertedWithCustomError(registry, "InvalidPermit");
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(
+            permit,
+            consent.v,
+            consent.r,
+            consent.s,
+            consent.attributeMask,
+            consent.deadline,
+            encryptedAttributes,
+          ),
+      ).to.emit(registry, "IdentityAttested");
     });
 
     it("should store proofSetHash from permit", async () => {
@@ -295,13 +372,14 @@ describe("IdentityRegistry", () => {
       const currentRevision = await registry.revisions(consentUser.address);
       const targetRevision = currentRevision + 1n;
       const encryptedAttributes = await encryptFor(consentUser, 4, false);
+      const consent = await signConsent(consentUser, ATTR.ALL, targetRevision);
       const permit = await signAttestPermit(ethers, {
         registry,
         registrar,
         userAddress: consentUser.address,
         encryptedAttributes,
+        consentDigest: getAttestConsentDigest(consent),
       });
-      const consent = await signConsent(consentUser, ATTR.ALL, targetRevision);
 
       await registry
         .connect(consentUser)
@@ -437,6 +515,7 @@ describe("IdentityRegistry", () => {
           user: viemHolder.address as `0x${string}`,
           encryptedAttributes,
           proofSetHash,
+          consentDigest: EMPTY_CONSENT_DIGEST,
           policyVersion: 2,
           nonce: await registry.nonces(viemHolder.address),
           deadline,
@@ -447,7 +526,15 @@ describe("IdentityRegistry", () => {
       await registry
         .connect(viemHolder)
         .attestWithPermit(
-          { proofSetHash, policyVersion: 2, deadline, v, r, s },
+          {
+            proofSetHash,
+            consentDigest: EMPTY_CONSENT_DIGEST,
+            policyVersion: 2,
+            deadline,
+            v,
+            r,
+            s,
+          },
           0,
           ethers.ZeroHash,
           ethers.ZeroHash,
@@ -484,6 +571,7 @@ describe("IdentityRegistry", () => {
       const fragment = registry.interface.getFunction("attestWithPermit");
       expect(abiLeaves(fragment.inputs)).to.deep.equal([
         "permit.proofSetHash:bytes32",
+        "permit.consentDigest:bytes32",
         "permit.policyVersion:uint32",
         "permit.deadline:uint256",
         "permit.v:uint8",
@@ -518,6 +606,8 @@ describe("IdentityRegistry", () => {
       expect([...eventParameters].sort()).to.deep.equal(
         [
           "user:address",
+          "attestationId:uint256",
+          "permitHash:bytes32",
           "grantee:address",
           "attributeMask:uint8",
           "purpose:uint8",
@@ -561,6 +651,8 @@ describe("IdentityRegistry", () => {
       expect(registryLogs[0].topics).to.deep.equal([
         registry.interface.getEvent("IdentityAttested").topicHash,
         ethers.zeroPadValue(subject.address, 32).toLowerCase(),
+        ethers.toBeHex(await registry.currentAttestationId(subject.address), 32),
+        registry.interface.parseLog(registryLogs[0])?.args.permitHash,
       ]);
       expect(registryLogs[0].data).to.equal("0x");
 

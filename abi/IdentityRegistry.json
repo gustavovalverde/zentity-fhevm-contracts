@@ -91,6 +91,11 @@
   },
   {
     "inputs": [],
+    "name": "InvalidPermitConsent",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "MissingInputProof",
     "type": "error"
   },
@@ -228,6 +233,18 @@
         "internalType": "address",
         "name": "user",
         "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "attestationId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "permitHash",
+        "type": "bytes32"
       }
     ],
     "name": "IdentityAttested",
@@ -440,6 +457,11 @@
           {
             "internalType": "bytes32",
             "name": "proofSetHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "consentDigest",
             "type": "bytes32"
           },
           {

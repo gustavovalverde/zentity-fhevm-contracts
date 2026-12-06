@@ -4,7 +4,14 @@
  * ABIs, deployments, and typed helpers for Zentity smart contracts.
  */
 
-import { type Client, type GetContractReturnType, getAddress, getContract } from "viem";
+import {
+  type Client,
+  encodeAbiParameters,
+  type GetContractReturnType,
+  getAddress,
+  getContract,
+  keccak256,
+} from "viem";
 import baseSepoliaAddressesJson from "../deployments/baseSepolia/addresses.json" with {
   type: "json",
 };
@@ -385,6 +392,7 @@ export const ATTEST_PERMIT_TYPES = {
     { name: "complianceLevelHandle", type: "bytes32" },
     { name: "isBlacklistedHandle", type: "bytes32" },
     { name: "proofSetHash", type: "bytes32" },
+    { name: "consentDigest", type: "bytes32" },
     { name: "policyVersion", type: "uint32" },
     { name: "nonce", type: "uint256" },
     { name: "deadline", type: "uint256" },
@@ -416,6 +424,7 @@ export interface AttestPermitMessage {
   complianceLevelHandle: `0x${string}`;
   isBlacklistedHandle: `0x${string}`;
   proofSetHash: `0x${string}`;
+  consentDigest: `0x${string}`;
   policyVersion: number;
   nonce: bigint;
   deadline: bigint;
@@ -430,6 +439,7 @@ export function getAttestPermitMessage(params: {
   user: `0x${string}`;
   encryptedAttributes: EncryptedIdentityAttributeHandles;
   proofSetHash: `0x${string}`;
+  consentDigest: `0x${string}`;
   policyVersion: number;
   nonce: bigint;
   deadline: bigint;
@@ -439,6 +449,7 @@ export function getAttestPermitMessage(params: {
     complianceLevelHandle: params.encryptedAttributes.complianceLevel,
     isBlacklistedHandle: params.encryptedAttributes.isBlacklisted,
     proofSetHash: params.proofSetHash,
+    consentDigest: params.consentDigest,
     policyVersion: params.policyVersion,
     nonce: params.nonce,
     deadline: params.deadline,
@@ -448,6 +459,7 @@ export function getAttestPermitMessage(params: {
 /** TypeScript type for the permit struct passed to `attestWithPermit`. */
 export interface AttestPermitData {
   proofSetHash: string;
+  consentDigest: `0x${string}`;
   policyVersion: number;
   deadline: number;
   v: number;
@@ -474,6 +486,28 @@ export interface UserConsent {
   chainId: number;
   revision: number;
   deadline: number;
+}
+
+/** Hash the exact consent arguments the registry receives alongside the permit. */
+export function getAttestConsentDigest(consent: ConsentSignature): `0x${string}` {
+  return keccak256(
+    encodeAbiParameters(
+      [
+        { type: "uint8" },
+        { type: "bytes32" },
+        { type: "bytes32" },
+        { type: "uint8" },
+        { type: "uint256" },
+      ],
+      [
+        consent.v,
+        consent.r as `0x${string}`,
+        consent.s as `0x${string}`,
+        consent.attributeMask,
+        BigInt(consent.deadline),
+      ],
+    ),
+  );
 }
 
 export interface ConsentSignature {

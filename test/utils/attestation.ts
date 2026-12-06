@@ -3,6 +3,7 @@ import {
   ATTEST_PERMIT_TYPES,
   type AttestPermitData,
   type EncryptedIdentityAttributeHandles,
+  getAttestConsentDigest,
   getAttestPermitDomain,
   getAttestPermitMessage,
 } from "../../src/index.js";
@@ -13,12 +14,21 @@ type PermitOptions = {
   proofSetHash?: `0x${string}`;
   policyVersion?: number;
   deadline?: bigint;
+  consentDigest?: `0x${string}`;
 };
 
 /**
  * Signs an `AttestPermit` for exactly `encryptedAttributes`, the way a registrar
  * backend does with the package helpers. It never sees attribute values.
  */
+export const EMPTY_CONSENT_DIGEST = getAttestConsentDigest({
+  v: 0,
+  r: `0x${"0".repeat(64)}`,
+  s: `0x${"0".repeat(64)}`,
+  attributeMask: 0,
+  deadline: 0,
+});
+
 export async function signAttestPermit(
   ethers: HardhatEthers,
   {
@@ -29,6 +39,7 @@ export async function signAttestPermit(
     proofSetHash = ethers.ZeroHash as `0x${string}`,
     policyVersion = 1,
     deadline,
+    consentDigest = EMPTY_CONSENT_DIGEST,
   }: PermitOptions & {
     registry: Pick<IdentityRegistry, "getAddress" | "nonces">;
     registrar: HardhatEthersSigner;
@@ -44,6 +55,7 @@ export async function signAttestPermit(
     user: userAddress as `0x${string}`,
     encryptedAttributes,
     proofSetHash,
+    consentDigest,
     policyVersion,
     nonce: await registry.nonces(userAddress),
     deadline: permitDeadline,
@@ -55,7 +67,7 @@ export async function signAttestPermit(
   );
   const { v, r, s } = ethers.Signature.from(signature);
 
-  return { proofSetHash, policyVersion, deadline: Number(permitDeadline), v, r, s };
+  return { proofSetHash, consentDigest, policyVersion, deadline: Number(permitDeadline), v, r, s };
 }
 
 /**

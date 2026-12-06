@@ -21,7 +21,7 @@ interface IIdentityRegistry {
     // ============ Events ============
 
     /// @notice Emitted when an identity is attested via registrar permit
-    event IdentityAttested(address indexed user);
+    event IdentityAttested(address indexed user, uint256 indexed attestationId, bytes32 indexed permitHash);
 
     /// @notice Emitted when an identity attestation is revoked
     event IdentityRevoked(address indexed user);
@@ -45,6 +45,7 @@ interface IIdentityRegistry {
     ///      authorizes exactly those ciphertexts and carries no attribute values.
     struct AttestPermitData {
         bytes32 proofSetHash;
+        bytes32 consentDigest;
         uint32 policyVersion;
         uint256 deadline;
         uint8 v;
@@ -69,6 +70,7 @@ interface IIdentityRegistry {
 
     /// @notice Thrown when the EIP-712 permit or consent signature is invalid
     error InvalidPermit();
+    error InvalidPermitConsent();
 
     /// @notice Thrown when a non-authorized contract calls a compliance predicate
     error UnauthorizedPolicy();

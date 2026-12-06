@@ -32,7 +32,7 @@ contract IdentityRegistry is
     /// @dev EIP-712 typehash for the attestation permit. The registrar signs the
     ///      ciphertext handles, never the attribute values they encrypt.
     bytes32 public constant ATTEST_PERMIT_TYPEHASH = keccak256(
-        "AttestPermit(address user,bytes32 complianceLevelHandle,bytes32 isBlacklistedHandle,bytes32 proofSetHash,uint32 policyVersion,uint256 nonce,uint256 deadline)"
+        "AttestPermit(address user,bytes32 complianceLevelHandle,bytes32 isBlacklistedHandle,bytes32 proofSetHash,bytes32 consentDigest,uint32 policyVersion,uint256 nonce,uint256 deadline)"
     );
 
     /// @dev EIP-712 typehash for user consent receipt
@@ -154,7 +154,10 @@ contract IdentityRegistry is
 
         uint256 targetRevision = _getTargetRevision(msg.sender);
 
-        _verifyPermit(permit, encryptedAttributes);
+        bytes32 permitHash = _verifyPermit(permit, encryptedAttributes);
+        if (keccak256(abi.encode(consentV, consentR, consentS, consentAttributeMask, consentDeadline)) != permit.consentDigest) {
+            revert InvalidPermitConsent();
+        }
 
         // Verify user consent if provided (v != 0 signals consent is present)
         if (consentV != 0) {
@@ -173,7 +176,7 @@ contract IdentityRegistry is
         proofSetHashes[msg.sender] = permit.proofSetHash;
         policyVersions[msg.sender] = permit.policyVersion;
 
-        emit IdentityAttested(msg.sender);
+        emit IdentityAttested(msg.sender, latestAttestationId, permitHash);
     }
 
     /// @dev Returns the revision that a new attestation will occupy.
@@ -192,7 +195,7 @@ contract IdentityRegistry is
     function _verifyPermit(
         AttestPermitData calldata permit,
         EncryptedIdentityAttributes calldata encryptedAttributes
-    ) internal {
+    ) internal returns (bytes32 permitHash) {
         uint256 currentNonce = nonces[msg.sender];
         bytes32 structHash = keccak256(
             abi.encode(
@@ -201,13 +204,15 @@ contract IdentityRegistry is
                 externalEuint8.unwrap(encryptedAttributes.complianceLevel),
                 externalEbool.unwrap(encryptedAttributes.isBlacklisted),
                 permit.proofSetHash,
+                permit.consentDigest,
                 permit.policyVersion,
                 currentNonce,
                 permit.deadline
             )
         );
 
-        address signer = ECDSA.recover(_hashTypedDataV4(structHash), permit.v, permit.r, permit.s);
+        permitHash = _hashTypedDataV4(structHash);
+        address signer = ECDSA.recover(permitHash, permit.v, permit.r, permit.s);
         if (!registrars[signer]) revert InvalidPermit();
 
         nonces[msg.sender] = currentNonce + 1;

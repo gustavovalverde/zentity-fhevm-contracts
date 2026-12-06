@@ -95,6 +95,11 @@ export const identityRegistryAbi = [
   },
   {
     "inputs": [],
+    "name": "InvalidPermitConsent",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "MissingInputProof",
     "type": "error"
   },
@@ -232,6 +237,18 @@ export const identityRegistryAbi = [
         "internalType": "address",
         "name": "user",
         "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "attestationId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "permitHash",
+        "type": "bytes32"
       }
     ],
     "name": "IdentityAttested",
@@ -444,6 +461,11 @@ export const identityRegistryAbi = [
           {
             "internalType": "bytes32",
             "name": "proofSetHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "consentDigest",
             "type": "bytes32"
           },
           {
