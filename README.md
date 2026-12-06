@@ -131,28 +131,32 @@ The node runs Zama's cleartext FHEVM host contracts, so encrypted values can be 
 ### Ethereum Sepolia confidential contracts
 
 Deploy a fresh IdentityRegistry proxy, ComplianceRules, and CompliantERC20. The
-registry initializes its EIP-712 domain at version `3`. The command uses the
-`sepolia-consent-permits-v3` Ignition deployment ID and consolidates addresses
-and the implementation address from that journal. A retry resumes the same
-release journal. Preserve the journal along with the release manifest.
+registry initializes its EIP-712 domain at version `3`. Set the intended owner
+and registrar addresses before providing the owner's deployment key. The deploy
+command checks that the key belongs to the expected owner before sending any
+transaction. It grants the configured registrar permission, whether that address
+is the owner or a separate account.
 
 ```bash
-CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
-CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x... \
-bun run deploy:sepolia
+export CONFIDENTIAL_CHAIN_OWNER_ADDRESS=0x...
+export CONFIDENTIAL_CHAIN_REGISTRAR_ADDRESS=0x...
+export CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x... bun run deploy:sepolia
 ```
 
-Wait for the deployment transactions to finalize, then run read-only validation.
-The validator checks the exact runtime and proxy implementation recorded by the
-release, the permit typehash and domain, and the registry, policy, and token
-wiring. The deployer is the initial registrar. Set
-`CONFIDENTIAL_CHAIN_REGISTRAR_ADDRESS` on the validator when checking a different
-registrar that the owner has authorized.
+A retry resumes the `sepolia-consent-permits-v3` Ignition journal. Consolidation
+and environment export require every future in that journal to succeed,
+including the policy, token, and registrar authorization calls. Preserve the
+journal with the release manifest.
+
+Wait for the deployment transactions to finalize, then run read-only validation
+with the same independently configured owner and registrar addresses. The
+validator checks both roles, the recorded proxy implementation and executable
+runtime, the permit typehash and domain, and the registry, policy, and token
+wiring.
 
 ```bash
-CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
 bun run validate:sepolia
-
 bun run print:deployments sepolia --env
 ```
 

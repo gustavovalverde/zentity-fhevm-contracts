@@ -2,14 +2,16 @@ import { rejects } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { expect } from "chai";
 import { network } from "hardhat";
-import Confidential from "../../ignition/modules/Confidential.js";
+import ConfidentialRelease from "../../ignition/modules/ConfidentialRelease.js";
 import MirrorUpgrade from "../../ignition/modules/IdentityRegistryMirrorUpgrade.js";
+import { sepoliaReleaseId } from "../../scripts/deployment-manifest.js";
 import {
   assertMirrorGenerationRelease,
   assertRegistryPermitRelease,
   assertReleaseRuntime,
   readProxyImplementation,
 } from "../../scripts/release-validation.js";
+import { ATTEST_PERMIT_TYPES } from "../../src/index.js";
 
 const connection = await network.create();
 const { ethers, ignition } = connection;
@@ -28,16 +30,28 @@ async function deployRecordedProxy(artifactPath: string, initializer: string[]) 
 }
 
 describe("Consent-bound permit release commands", () => {
+  it("documents the exact exported permit fields and consent binding", () => {
+    const changeset = readFileSync(
+      new URL("../../.changeset/attest-permit-ciphertext-handles.md", import.meta.url),
+      "utf8",
+    );
+    const fields = ATTEST_PERMIT_TYPES.AttestPermit.map(({ type, name }) => `${type} ${name}`);
+    expect(changeset).to.include(`AttestPermit(${fields.join(",")})`);
+    expect(changeset).to.include("consent digest");
+    expect(changeset).to.include("IdentityAttested");
+  });
+
   it("uses a separate Ignition journal for Sepolia and upgrades the existing Base mirror", () => {
     const { scripts } = JSON.parse(
       readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
     );
-    expect(scripts["deploy:sepolia"]).to.include("--deployment-id sepolia-consent-permits-v3");
+    expect(scripts["deploy:sepolia"]).to.include("deploy-sepolia.ts");
+    expect(sepoliaReleaseId).to.equal("sepolia-consent-permits-v3");
     expect(scripts["upgrade:base-sepolia"]).to.include("upgrade-base-mirror.ts");
   });
 
   it("rejects the recorded registry and validates a fresh registry and its compliance stack", async () => {
-    const [owner] = await ethers.getSigners();
+    const [owner, registrar] = await ethers.getSigners();
     const recorded = await deployRecordedProxy(
       "../../ignition/deployments/chain-11155111/artifacts/Confidential%23IdentityRegistry_Implementation.json",
       [owner.address],
@@ -55,8 +69,8 @@ describe("Consent-bound permit release commands", () => {
     );
 
     const { identityRegistry, complianceRules, compliantErc20 } = await ignition.deploy(
-      Confidential,
-      { displayUi: false },
+      ConfidentialRelease,
+      { parameters: { ConfidentialRelease: { registrar: registrar.address } }, displayUi: false },
     );
     const proxy = await identityRegistry.getAddress();
     const blockTag = await ethers.provider.getBlockNumber();
@@ -71,6 +85,8 @@ describe("Consent-bound permit release commands", () => {
     const token = await compliantErc20.getAddress();
     await assertReleaseRuntime(connection, "ComplianceRules", rules, blockTag, proxy);
     await assertReleaseRuntime(connection, "CompliantERC20", token, blockTag);
+    expect(await identityRegistry.owner()).to.equal(owner.address);
+    expect(await identityRegistry.registrars(registrar.address)).to.equal(true);
     expect(await identityRegistry.authorizedPolicies(rules)).to.equal(true);
     expect(await complianceRules.authorizedCallers(token)).to.equal(true);
     expect(await compliantErc20.complianceChecker()).to.equal(rules);

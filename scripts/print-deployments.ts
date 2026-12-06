@@ -4,6 +4,7 @@ import {
   isNetworkName,
   type NetworkName,
 } from "../src/contract-names.js";
+import { deploymentManifestFromJournal } from "./deployment-journal.js";
 import { manifestPath, readManifest } from "./deployment-manifest.js";
 
 const rawArgs = process.argv.slice(2);
@@ -30,7 +31,7 @@ const envKeyByContract: Record<ContractName, string> = {
   CompliantERC20: "COMPLIANT_ERC20",
 };
 
-const manifest = readManifest(network);
+const manifest = (await deploymentManifestFromJournal(network)) ?? readManifest(network);
 const addresses = Object.fromEntries(
   contractNames.map((name) => [name, manifest?.contracts[name]?.address ?? null]),
 ) as Record<ContractName, string | null>;

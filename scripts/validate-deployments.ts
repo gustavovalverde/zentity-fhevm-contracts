@@ -17,6 +17,8 @@ import {
   assertReleaseRuntime,
 } from "./release-validation.js";
 
+import { expectedSepoliaRoles } from "./sepolia-roles.js";
+
 const LOCAL_NETWORKS = new Set<string>(["hardhat", "localhost"]);
 
 // Live-network validation only reads, so it connects without the deployer key.
@@ -27,6 +29,7 @@ const { ethers } = connection;
 
 const shouldRunWriteChecks = process.env.DEPLOYMENT_VALIDATION_WRITES === "true";
 const local = LOCAL_NETWORKS.has(connection.networkName);
+const sepoliaRoles = connection.networkName === "sepolia" ? expectedSepoliaRoles() : null;
 if (shouldRunWriteChecks && !local) {
   throw new Error("Write validation is only allowed on local Hardhat networks");
 }
@@ -124,12 +127,11 @@ async function validateIdentityRegistryDeployment(
   );
   const registry = await ethers.getContractAt("IdentityRegistry", registryDeployment.address);
   const owner = await registry.owner(read);
-  if (owner === ethers.ZeroAddress) {
-    throw new Error("IdentityRegistry owner is the zero address");
+  const expectedOwner = sepoliaRoles?.owner ?? (await getDeployerAddress());
+  if (ethers.getAddress(owner) !== expectedOwner) {
+    throw new Error(`IdentityRegistry owner is ${owner}, expected ${expectedOwner}`);
   }
-  const registrar = LOCAL_NETWORKS.has(network)
-    ? await getDeployerAddress()
-    : ethers.getAddress(process.env.CONFIDENTIAL_CHAIN_REGISTRAR_ADDRESS ?? owner);
+  const registrar = sepoliaRoles?.registrar ?? expectedOwner;
   if (!(await registry.registrars(registrar, read))) {
     throw new Error(`IdentityRegistry registrar is not authorized: ${registrar}`);
   }

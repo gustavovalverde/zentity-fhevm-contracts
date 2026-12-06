@@ -7,57 +7,23 @@
  *        manifest. So does `hardhat`: in-process deployments are not recorded, and its manifest
  *        holds the addresses a fresh `hardhat node` gets from `bun run deploy:local`.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { status } from "@nomicfoundation/ignition-core";
-import {
-  chainIdByNetwork,
-  contractNames,
-  getRequiredContracts,
-  isNetworkName,
-  type NetworkName,
-} from "../src/contract-names.js";
-import {
-  type DeploymentManifest,
-  ignitionDeploymentDir,
-  ignitionFutureIds,
-  manifestPath,
-  readManifest,
-  writeManifest,
-} from "./deployment-manifest.js";
+import { chainIdByNetwork, isNetworkName, type NetworkName } from "../src/contract-names.js";
+import { deploymentManifestFromJournal } from "./deployment-journal.js";
+import { manifestPath, readManifest, writeManifest } from "./deployment-manifest.js";
 
 async function consolidateNetwork(network: NetworkName): Promise<void> {
-  const deploymentDir = ignitionDeploymentDir(network);
-  if (network === "hardhat" || network === "baseSepolia" || !existsSync(deploymentDir)) {
+  const manifest = await deploymentManifestFromJournal(network);
+  if (!manifest) {
     if (readManifest(network)) {
       console.log(`  ✓ ${manifestPath(network)} (kept)`);
     }
     return;
   }
 
-  const deployment = await status(deploymentDir);
-  const contracts: DeploymentManifest["contracts"] = {};
-  for (const name of contractNames) {
-    const deployed = deployment.contracts[ignitionFutureIds[name]];
-    if (deployed) {
-      const implementation = deployment.contracts[`${ignitionFutureIds[name]}_Implementation`];
-      if ((name === "IdentityRegistry" || name === "IdentityRegistryMirror") && !implementation) {
-        throw new Error(`Missing implementation for ${name} in ${deploymentDir}`);
-      }
-      contracts[name] = {
-        address: deployed.address,
-        implementationAddress: implementation?.address,
-      };
-    }
-  }
-
-  const missing = getRequiredContracts(network).filter((name) => !contracts[name]);
-  if (missing.length > 0) {
-    throw new Error(`Missing contracts for ${network} in ${deploymentDir}: ${missing.join(", ")}`);
-  }
-
   mkdirSync(dirname(manifestPath(network)), { recursive: true });
-  const written = writeManifest({ network, chainId: chainIdByNetwork[network], contracts });
+  const written = writeManifest(manifest);
   console.log(`  ✓ ${written}`);
 }
 
