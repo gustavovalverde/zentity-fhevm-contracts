@@ -11,8 +11,7 @@ import {IComplianceRules} from "../interfaces/IComplianceRules.sol";
 /// @author Gustavo Valverde
 /// @notice Compliance aggregation contract combining registry checks via FHE.and()
 /// @dev Not proxied — can be redeployed independently. Delegates to the registry's
-///      combined checkCompliance() for the standard case, and composes individual
-///      checks for country-restricted scenarios.
+///      combined checkCompliance() (level + blacklist).
 contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
     IIdentityRegistry public immutable identityRegistry;
 
@@ -59,25 +58,6 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
 
         // Delegate to registry's combined check (level + blacklist)
         ebool result = identityRegistry.checkCompliance(user, minComplianceLevel);
-
-        return _storeResult(user, result);
-    }
-
-    /// @inheritdoc IComplianceRules
-    function checkComplianceWithCountry(
-        address user,
-        uint16 allowedCountry
-    ) external onlyAuthorizedOrSelf(user) returns (ebool) {
-        if (!identityRegistry.isAttested(user)) {
-            return _storeResult(user, FHE.asEbool(false));
-        }
-
-        // Combined level + blacklist check
-        ebool baseCompliance = identityRegistry.checkCompliance(user, minComplianceLevel);
-        // Additional country restriction
-        ebool isFromAllowedCountry = identityRegistry.isFromCountry(user, allowedCountry);
-
-        ebool result = FHE.and(baseCompliance, isFromAllowedCountry);
 
         return _storeResult(user, result);
     }

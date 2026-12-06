@@ -16,9 +16,6 @@ interface IComplianceRules {
     /// @notice Check if user passes compliance (level + blacklist)
     function checkCompliance(address user) external returns (ebool);
 
-    /// @notice Check compliance with additional country restriction
-    function checkComplianceWithCountry(address user, uint16 allowedCountry) external returns (ebool);
-
     /// @notice Get the last cached compliance result
     function getComplianceResult(address user) external view returns (ebool);
 

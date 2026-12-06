@@ -23,12 +23,13 @@ sequenceDiagram
     Verifier-->>BE: Compliance result + attributes
 
     BE->>UI: Verification complete (Web2)
-    UI->>Registrar: Request on-chain attestation
+    UI->>BE: Request on-chain attestation for the wallet
+    BE->>BE: Encrypt compliance level and blacklist flag for the wallet
+    BE->>Registrar: Sign AttestPermit over the ciphertext handles
+    BE-->>UI: Encrypted inputs + permit (no attribute values)
 
-    Note over UI,Registrar: Identity attributes are encrypted client-side<br/>and sent as externalEuint handles + proof.
-
-    Registrar->>IR: attestIdentity(user, encAttrs, proof)
-    IR-->>Registrar: Encrypted state stored + ACL for user
+    User->>IR: attestWithPermit(permit, encrypted inputs)
+    IR-->>User: Encrypted state stored + ACL for user
 
     User->>IR: grantAccessTo(ComplianceRules)
     IR-->>User: AccessGranted event
@@ -45,8 +46,9 @@ sequenceDiagram
 ### Web2 (Zentity Backend)
 - **Collects and verifies identity data** (documents, liveness, etc.).
 - **Produces the final compliance result** and attribute set.
-- **Never stores plaintext on-chain**. Only encrypted attributes are sent to
-  Web3 via the registrar flow.
+- **Never sends attribute values on-chain**. It encrypts the compliance level
+  and blacklist flag for the user's wallet and signs a permit over the
+  ciphertext handles, so neither the permit nor the transaction carries a value.
 
 ### Web3 (fhEVM + Zama)
 - **Stores encrypted identity attributes** in `IdentityRegistry` as ciphertext

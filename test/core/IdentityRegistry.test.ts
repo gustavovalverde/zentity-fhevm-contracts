@@ -1,30 +1,26 @@
 /**
- * @title IdentityRegistry v2 Tests
- * @notice Tests for the UUPS-upgradeable encrypted identity registry
- *         with EIP-712 permits, per-attribute grants, and x402 compliance surface
+ * @title IdentityRegistry Tests
+ * @notice Tests for the UUPS-upgradeable encrypted identity registry with
+ *         ciphertext-bound EIP-712 permits, per-attribute grants, and the x402
+ *         compliance surface
  */
 
 import type { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/types";
 import { expect } from "chai";
+import { FunctionFragment, type ParamType } from "ethers";
 import { network } from "hardhat";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import {
+  ATTEST_PERMIT_TYPES,
+  ATTR,
+  getAttestPermitDomain,
+  getAttestPermitMessage,
+} from "../../src/index.js";
+import type { IdentityRegistry } from "../../typechain-types/index.js";
+import { attestIdentity, signAttestPermit } from "../utils/attestation.js";
 import { encryptIdentityAttributes, type Handle } from "../utils/encrypted-inputs.js";
 
 const { ethers, fhevm } = await network.create();
-
-// EIP-712 types for the attestation permit
-const PERMIT_TYPES = {
-  AttestPermit: [
-    { name: "user", type: "address" },
-    { name: "birthYearOffset", type: "uint8" },
-    { name: "countryCode", type: "uint16" },
-    { name: "complianceLevel", type: "uint8" },
-    { name: "isBlacklisted", type: "bool" },
-    { name: "proofSetHash", type: "bytes32" },
-    { name: "policyVersion", type: "uint32" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-};
 
 const CONSENT_TYPES = {
   UserConsent: [
@@ -36,15 +32,25 @@ const CONSENT_TYPES = {
   ],
 };
 
+/** Leaf `name:type` pairs of an ABI parameter list, with tuple components flattened. */
+function abiLeaves(params: readonly ParamType[], prefix = ""): string[] {
+  return params.flatMap((param) =>
+    param.components
+      ? abiLeaves(param.components, `${prefix}${param.name}.`)
+      : [`${prefix}${param.name}:${param.type}`],
+  );
+}
+
 describe("IdentityRegistry", () => {
-  let registry: Awaited<ReturnType<typeof deployProxy>>;
+  let registry: IdentityRegistry;
   let proxyAddress: string;
   let owner: HardhatEthersSigner;
   let registrar: HardhatEthersSigner;
   let user1: HardhatEthersSigner;
   let user2: HardhatEthersSigner;
   let verifier: HardhatEthersSigner;
-  let domain: { name: string; version: string; chainId: number; verifyingContract: string };
+  let others: HardhatEthersSigner[];
+  let domain: ReturnType<typeof getAttestPermitDomain>;
 
   async function deployProxy() {
     const factory = await ethers.getContractFactory("IdentityRegistry");
@@ -56,88 +62,31 @@ describe("IdentityRegistry", () => {
     const proxy = await proxyFactory.deploy(await impl.getAddress(), initData);
     await proxy.waitForDeployment();
 
-    return factory.attach(await proxy.getAddress()) as Awaited<ReturnType<typeof factory.deploy>>;
+    return ethers.getContractAt("IdentityRegistry", await proxy.getAddress());
   }
 
-  /** Sign an EIP-712 attestation permit as the registrar */
-  async function signPermit(
-    signer: HardhatEthersSigner,
-    userAddress: string,
-    birthYearOffset: number,
-    countryCode: number,
-    complianceLevel: number,
-    isBlacklisted: boolean,
-    proofSetHash: string = ethers.ZeroHash,
-    policyVersion: number = 1,
-    deadline?: number,
-  ) {
-    const nonce = await registry.nonces(userAddress);
-    const block = await ethers.provider.getBlock("latest");
-    const dl = deadline ?? (block?.timestamp ?? 0) + 3600;
-
-    const message = {
-      user: userAddress,
-      birthYearOffset,
-      countryCode,
-      complianceLevel,
-      isBlacklisted,
-      proofSetHash,
-      policyVersion,
-      nonce,
-      deadline: dl,
-    };
-
-    const signature = await signer.signTypedData(domain, PERMIT_TYPES, message);
-    const { v, r, s } = ethers.Signature.from(signature);
-
-    return {
-      permit: {
-        birthYearOffset,
-        countryCode,
-        complianceLevel,
-        isBlacklisted,
-        proofSetHash,
-        policyVersion,
-        deadline: dl,
-        v,
-        r,
-        s,
-      },
-    };
-  }
-
-  /** Attest a user via EIP-712 permit + FHE encryption */
-  async function attestUser(
-    userSigner: HardhatEthersSigner,
-    birthYearOffset: number,
-    countryCode: number,
+  function attestUser(
+    user: HardhatEthersSigner,
     complianceLevel: number,
     isBlacklisted: boolean,
     permitSigner: HardhatEthersSigner = registrar,
-    proofSetHash: string = ethers.ZeroHash,
   ) {
-    const { permit } = await signPermit(
-      permitSigner,
-      userSigner.address,
-      birthYearOffset,
-      countryCode,
-      complianceLevel,
-      isBlacklisted,
-      proofSetHash,
-    );
-
-    const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-      contractAddress: proxyAddress,
-      userAddress: userSigner.address,
-      birthYearOffset,
-      countryCode,
+    return attestIdentity(ethers, fhevm.client, {
+      registry,
+      registrar: permitSigner,
+      user,
       complianceLevel,
       isBlacklisted,
     });
+  }
 
-    await registry
-      .connect(userSigner)
-      .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, encryptedAttributes);
+  function encryptFor(user: HardhatEthersSigner, complianceLevel: number, isBlacklisted: boolean) {
+    return encryptIdentityAttributes(fhevm.client, {
+      contractAddress: proxyAddress,
+      userAddress: user.address,
+      complianceLevel,
+      isBlacklisted,
+    });
   }
 
   async function signConsent(
@@ -164,23 +113,34 @@ describe("IdentityRegistry", () => {
     return { v, r, s, attributeMask, deadline: dl };
   }
 
+  async function decryptComplianceLevel(user: HardhatEthersSigner, reader = user) {
+    const handle = await registry.connect(reader).getComplianceLevel(user.address);
+    return fhevm.helpers.decryptUint8({
+      euint8: handle as Handle,
+      contractAddress: proxyAddress,
+      userAddress: reader.address,
+    });
+  }
+
+  async function decryptVerificationResult(reader: HardhatEthersSigner, key: string) {
+    const result = await registry.connect(reader).getVerificationResult(key);
+    return fhevm.helpers.decryptBool({
+      ebool: result as Handle,
+      contractAddress: proxyAddress,
+      userAddress: reader.address,
+    });
+  }
+
   before(async () => {
-    [owner, registrar, user1, user2, verifier] = await ethers.getSigners();
+    [owner, registrar, user1, user2, verifier, ...others] = await ethers.getSigners();
     registry = await deployProxy();
     proxyAddress = await registry.getAddress();
 
     await fhevm.assertCoprocessorInitialized(proxyAddress, "IdentityRegistry");
 
-    // Set up EIP-712 domain (must match the contract's domain)
     const chainId = (await ethers.provider.getNetwork()).chainId;
-    domain = {
-      name: "ZentityIdentityRegistry",
-      version: "2",
-      chainId: Number(chainId),
-      verifyingContract: proxyAddress,
-    };
+    domain = getAttestPermitDomain(Number(chainId), proxyAddress);
 
-    // Add registrar
     await registry.connect(owner).setRegistrar(registrar.address, true);
 
     // Authorize test signers as policy contracts for compliance check tests
@@ -200,6 +160,18 @@ describe("IdentityRegistry", () => {
 
     it("should prevent re-initialization", async () => {
       await expect(registry.initialize(user1.address)).to.revert(ethers);
+    });
+
+    it("should use the EIP-712 domain the package exports", async () => {
+      const [, name, version, chainId, verifyingContract] = await registry.eip712Domain();
+      expect({ name, version, chainId: Number(chainId), verifyingContract }).to.deep.equal(domain);
+    });
+
+    it("should hash the permit type the package exports", async () => {
+      const encodedType = ethers.TypedDataEncoder.from({
+        AttestPermit: [...ATTEST_PERMIT_TYPES.AttestPermit],
+      }).encodeType("AttestPermit");
+      expect(await registry.ATTEST_PERMIT_TYPEHASH()).to.equal(ethers.id(encodedType));
     });
   });
 
@@ -227,7 +199,7 @@ describe("IdentityRegistry", () => {
 
   describe("EIP-712 Permit Attestation", () => {
     it("should attest identity with valid permit", async () => {
-      await attestUser(user1, 90, 840, 3, false);
+      await attestUser(user1, 3, false);
 
       expect(await registry.isAttested(user1.address)).to.be.true;
       expect(await registry.attestationTimestamp(user1.address)).to.be.greaterThan(0);
@@ -235,23 +207,8 @@ describe("IdentityRegistry", () => {
     });
 
     it("should emit IdentityAttested event", async () => {
-      const { permit } = await signPermit(registrar, user2.address, 100, 276, 2, false);
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
-        userAddress: user2.address,
-        birthYearOffset: 100,
-        countryCode: 276,
-        complianceLevel: 2,
-        isBlacklisted: false,
-      });
-
-      await expect(
-        registry
-          .connect(user2)
-          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, encryptedAttributes),
-      )
-        .to.emit(registry, "IdentityAttested")
-        .withArgs(user2.address);
+      const { tx } = await attestUser(user2, 2, false);
+      await expect(tx).to.emit(registry, "IdentityAttested").withArgs(user2.address);
     });
 
     it("should store proofSetHash from permit", async () => {
@@ -264,50 +221,23 @@ describe("IdentityRegistry", () => {
     });
 
     it("should allow re-attestation and increment revision", async () => {
-      // Ensure user is attested first
-      if (!(await registry.isAttested(user1.address))) {
-        await attestUser(user1, 90, 840, 3, false);
-      }
       const revBefore = await registry.revisions(user1.address);
-      const { permit } = await signPermit(registrar, user1.address, 90, 840, 3, false);
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-        birthYearOffset: 90,
-        countryCode: 840,
-        complianceLevel: 3,
-        isBlacklisted: false,
-      });
-
-      await registry
-        .connect(user1)
-        .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, encryptedAttributes);
+      await attestUser(user1, 3, false);
 
       expect(await registry.revisions(user1.address)).to.equal(revBefore + 1n);
       expect(await registry.isAttested(user1.address)).to.be.true;
     });
 
     it("should revert on expired permit", async () => {
-      const nonAttested = (await ethers.getSigners())[5];
+      const nonAttested = others[0];
       const block = await ethers.provider.getBlock("latest");
-      const { permit } = await signPermit(
+      const encryptedAttributes = await encryptFor(nonAttested, 3, false);
+      const permit = await signAttestPermit(ethers, {
+        registry,
         registrar,
-        nonAttested.address,
-        90,
-        840,
-        3,
-        false,
-        ethers.ZeroHash,
-        1,
-        (block?.timestamp ?? 0) - 1,
-      );
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
         userAddress: nonAttested.address,
-        birthYearOffset: 90,
-        countryCode: 840,
-        complianceLevel: 3,
-        isBlacklisted: false,
+        encryptedAttributes,
+        deadline: BigInt((block?.timestamp ?? 0) - 1),
       });
 
       await expect(
@@ -318,48 +248,33 @@ describe("IdentityRegistry", () => {
     });
 
     it("should revert on non-registrar signer", async () => {
-      const nonAttested = (await ethers.getSigners())[6];
-      // Sign with user1 (not a registrar)
-      const { permit } = await signPermit(user1, nonAttested.address, 90, 840, 3, false);
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
-        userAddress: nonAttested.address,
-        birthYearOffset: 90,
-        countryCode: 840,
-        complianceLevel: 3,
-        isBlacklisted: false,
-      });
+      await expect(attestUser(others[1], 3, false, user1)).to.be.revertedWithCustomError(
+        registry,
+        "InvalidPermit",
+      );
+    });
+
+    it("should reject a permit submitted a second time", async () => {
+      const replayer = others[2];
+      const { permit, encryptedAttributes } = await attestUser(replayer, 3, false);
 
       await expect(
         registry
-          .connect(nonAttested)
+          .connect(replayer)
           .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, encryptedAttributes),
       ).to.be.revertedWithCustomError(registry, "InvalidPermit");
     });
 
-    it("should reject replayed permit (same nonce)", async () => {
-      const nonAttested = (await ethers.getSigners())[7];
-      // Attest once
-      await attestUser(nonAttested, 90, 840, 3, false);
-      // Revoke to allow re-attestation attempt
-      await registry.connect(registrar).revokeIdentityFor(nonAttested.address);
-      // Re-attestation must use a fresh nonce because revocation invalidates pending permits
-      await attestUser(nonAttested, 90, 840, 3, false);
-      expect(await registry.nonces(nonAttested.address)).to.equal(3n);
-    });
-
     it("should invalidate a signed permit when identity is revoked before submission", async () => {
-      const revokable = (await ethers.getSigners())[9];
-      await attestUser(revokable, 90, 840, 3, false);
+      const revokable = others[3];
+      await attestUser(revokable, 3, false);
 
-      const { permit } = await signPermit(registrar, revokable.address, 91, 840, 4, false);
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
+      const encryptedAttributes = await encryptFor(revokable, 4, false);
+      const permit = await signAttestPermit(ethers, {
+        registry,
+        registrar,
         userAddress: revokable.address,
-        birthYearOffset: 91,
-        countryCode: 840,
-        complianceLevel: 4,
-        isBlacklisted: false,
+        encryptedAttributes,
       });
 
       await registry.connect(registrar).revokeIdentityFor(revokable.address);
@@ -374,22 +289,19 @@ describe("IdentityRegistry", () => {
     });
 
     it("should accept consent signed for the target revision on re-attestation", async () => {
-      const consentUser = (await ethers.getSigners())[10];
-      await attestUser(consentUser, 90, 840, 3, false);
+      const consentUser = others[4];
+      await attestUser(consentUser, 3, false);
 
       const currentRevision = await registry.revisions(consentUser.address);
       const targetRevision = currentRevision + 1n;
-      const { permit } = await signPermit(registrar, consentUser.address, 92, 840, 4, false);
-      const consent = await signConsent(consentUser, 0x0f, targetRevision);
-
-      const encryptedAttributes = await encryptIdentityAttributes(fhevm.client, {
-        contractAddress: proxyAddress,
+      const encryptedAttributes = await encryptFor(consentUser, 4, false);
+      const permit = await signAttestPermit(ethers, {
+        registry,
+        registrar,
         userAddress: consentUser.address,
-        birthYearOffset: 92,
-        countryCode: 840,
-        complianceLevel: 4,
-        isBlacklisted: false,
+        encryptedAttributes,
       });
+      const consent = await signConsent(consentUser, ATTR.ALL, targetRevision);
 
       await registry
         .connect(consentUser)
@@ -408,15 +320,243 @@ describe("IdentityRegistry", () => {
     });
   });
 
+  describe("Permit binds the ciphertexts", () => {
+    let holder: HardhatEthersSigner;
+
+    before(() => {
+      holder = others[5];
+    });
+
+    async function permitFor(
+      encryptedAttributes: Awaited<ReturnType<typeof encryptFor>>,
+      userAddress = holder.address,
+    ) {
+      return signAttestPermit(ethers, { registry, registrar, userAddress, encryptedAttributes });
+    }
+
+    it("rejects a permit for one set of ciphertexts submitted with another", async () => {
+      const approved = await encryptFor(holder, 1, false);
+      const substituted = await encryptFor(holder, 4, false);
+      const permit = await permitFor(approved);
+
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, substituted),
+      ).to.be.revertedWithCustomError(registry, "InvalidPermit");
+    });
+
+    it("rejects a permit when one ciphertext handle is replaced", async () => {
+      const approved = await encryptFor(holder, 3, true);
+      const other = await encryptFor(holder, 3, false);
+      const permit = await permitFor(approved);
+
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, {
+            ...approved,
+            isBlacklisted: other.isBlacklisted,
+          }),
+      ).to.be.revertedWithCustomError(registry, "InvalidPermit");
+    });
+
+    it("rejects a permit when the signed metadata is altered", async () => {
+      const approved = await encryptFor(holder, 3, false);
+      const permit = await permitFor(approved);
+
+      for (const altered of [
+        { ...permit, proofSetHash: ethers.id("other proof set") },
+        { ...permit, policyVersion: permit.policyVersion + 1 },
+      ]) {
+        await expect(
+          registry
+            .connect(holder)
+            .attestWithPermit(altered, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, approved),
+        ).to.be.revertedWithCustomError(registry, "InvalidPermit");
+      }
+    });
+
+    it("rejects a permit and its ciphertexts submitted by another wallet", async () => {
+      const approved = await encryptFor(holder, 3, false);
+      const permit = await permitFor(approved);
+      const thief = others[6];
+
+      await expect(
+        registry
+          .connect(thief)
+          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, approved),
+      ).to.be.revertedWithCustomError(registry, "InvalidPermit");
+    });
+
+    it("rejects signed handles whose input proof was made for another user", async () => {
+      // The registrar signs handles encrypted for the wrong wallet. The permit
+      // matches, but the coprocessors signed the handles for that other wallet.
+      const misdirected = await encryptFor(others[6], 3, false);
+      const permit = await permitFor(misdirected);
+      const inputVerifier = {
+        interface: new ethers.Interface(["error InvalidSigner(address signerRecovered)"]),
+      };
+
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, misdirected),
+      ).to.be.revertedWithCustomError(inputVerifier, "InvalidSigner");
+      expect(await registry.isAttested(holder.address)).to.be.false;
+    });
+
+    it("accepts a permit a viem registrar signs with the package helpers", async () => {
+      const viemRegistrar = privateKeyToAccount(generatePrivateKey());
+      await registry.connect(owner).setRegistrar(viemRegistrar.address, true);
+      const viemHolder = others[10];
+      const encryptedAttributes = await encryptFor(viemHolder, 3, false);
+      const latest = await ethers.provider.getBlock("latest");
+      const deadline = BigInt((latest?.timestamp ?? 0) + 3600);
+      const proofSetHash = ethers.id("proof set") as `0x${string}`;
+
+      const signature = await viemRegistrar.signTypedData({
+        domain: getAttestPermitDomain(domain.chainId, proxyAddress),
+        types: ATTEST_PERMIT_TYPES,
+        primaryType: "AttestPermit",
+        message: getAttestPermitMessage({
+          user: viemHolder.address as `0x${string}`,
+          encryptedAttributes,
+          proofSetHash,
+          policyVersion: 2,
+          nonce: await registry.nonces(viemHolder.address),
+          deadline,
+        }),
+      });
+      const { v, r, s } = ethers.Signature.from(signature);
+
+      await registry
+        .connect(viemHolder)
+        .attestWithPermit(
+          { proofSetHash, policyVersion: 2, deadline, v, r, s },
+          0,
+          ethers.ZeroHash,
+          ethers.ZeroHash,
+          0,
+          0,
+          encryptedAttributes,
+        );
+      expect(await registry.getProofSetHash(viemHolder.address)).to.equal(proofSetHash);
+      expect(await registry.getPolicyVersion(viemHolder.address)).to.equal(2n);
+    });
+
+    it("stores exactly the ciphertexts the permit authorized", async () => {
+      const approved = await encryptFor(holder, 2, true);
+      const permit = await permitFor(approved);
+
+      await registry
+        .connect(holder)
+        .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, approved);
+
+      expect(await registry.connect(holder).getComplianceLevel(holder.address)).to.equal(
+        approved.complianceLevel,
+      );
+      expect(await registry.connect(holder).getBlacklistStatus(holder.address)).to.equal(
+        approved.isBlacklisted,
+      );
+      expect(await decryptComplianceLevel(holder)).to.equal(2);
+    });
+  });
+
+  describe("No cleartext attributes on chain", () => {
+    const removedAttribute = /birth|country|nationality|\bdob\b|\bage\b/i;
+
+    it("accepts only ciphertext handles and permit metadata in attestWithPermit", () => {
+      const fragment = registry.interface.getFunction("attestWithPermit");
+      expect(abiLeaves(fragment.inputs)).to.deep.equal([
+        "permit.proofSetHash:bytes32",
+        "permit.policyVersion:uint32",
+        "permit.deadline:uint256",
+        "permit.v:uint8",
+        "permit.r:bytes32",
+        "permit.s:bytes32",
+        "consentV:uint8",
+        "consentR:bytes32",
+        "consentS:bytes32",
+        "consentAttributeMask:uint8",
+        "consentDeadline:uint256",
+        "encryptedAttributes.complianceLevel:bytes32",
+        "encryptedAttributes.isBlacklisted:bytes32",
+        "encryptedAttributes.inputProof:bytes",
+      ]);
+    });
+
+    it("has no function, event, or parameter for a removed attribute", () => {
+      const names = registry.interface.fragments.flatMap((fragment) => [
+        "name" in fragment ? String(fragment.name) : "",
+        ...abiLeaves(fragment.inputs),
+        ...(FunctionFragment.isFragment(fragment) ? abiLeaves(fragment.outputs) : []),
+      ]);
+      expect(names.filter((name) => removedAttribute.test(name))).to.deep.equal([]);
+    });
+
+    it("emits only metadata in registry events", () => {
+      const eventParameters = new Set(
+        registry.interface.fragments
+          .filter((fragment) => fragment.type === "event")
+          .flatMap((fragment) => abiLeaves(fragment.inputs)),
+      );
+      expect([...eventParameters].sort()).to.deep.equal(
+        [
+          "user:address",
+          "grantee:address",
+          "attributeMask:uint8",
+          "purpose:uint8",
+          "registrar:address",
+          "status:bool",
+          "policy:address",
+          "previousOwner:address",
+          "newOwner:address",
+          "version:uint64",
+          "implementation:address",
+        ].sort(),
+      );
+    });
+
+    it("sends calldata and events that a registrar builds without the attribute values", async () => {
+      const subject = others[7];
+      const { tx, permit, encryptedAttributes } = await attestUser(subject, 4, true);
+      const receipt = await tx.wait();
+
+      // The calldata is fully determined by the permit and the encrypted inputs,
+      // none of which carries a cleartext attribute. Only the protocol input proof
+      // carries more: on this local cleartext stack it embeds the values so the
+      // node can decrypt them, while a production proof holds only the handles
+      // and the coprocessor signatures.
+      const expected = registry.interface.encodeFunctionData("attestWithPermit", [
+        permit,
+        0,
+        ethers.ZeroHash,
+        ethers.ZeroHash,
+        0,
+        0,
+        encryptedAttributes,
+      ]);
+      expect(tx.data).to.equal(expected);
+
+      const registryLogs = (receipt?.logs ?? []).filter(
+        (log) => log.address.toLowerCase() === proxyAddress.toLowerCase(),
+      );
+      expect(registryLogs).to.have.length(1);
+      expect(registry.interface.parseLog(registryLogs[0])?.name).to.equal("IdentityAttested");
+      expect(registryLogs[0].topics).to.deep.equal([
+        registry.interface.getEvent("IdentityAttested").topicHash,
+        ethers.zeroPadValue(subject.address, 32).toLowerCase(),
+      ]);
+      expect(registryLogs[0].data).to.equal("0x");
+
+      expect(await decryptComplianceLevel(subject)).to.equal(4);
+    });
+  });
+
   describe("Encrypted Data Retrieval", () => {
     it("should allow user to read their compliance level", async () => {
-      const encryptedCompliance = await registry.connect(user1).getComplianceLevel(user1.address);
-      const complianceLevel = await fhevm.helpers.decryptUint8({
-        euint8: encryptedCompliance as Handle,
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-      });
-      expect(complianceLevel).to.equal(3);
+      expect(await decryptComplianceLevel(user1)).to.equal(3);
     });
 
     it("should allow user to read their blacklist status", async () => {
@@ -430,9 +570,9 @@ describe("IdentityRegistry", () => {
     });
 
     it("should revert for non-attested users", async () => {
-      const unattested = (await ethers.getSigners())[8];
+      const unattested = others[8];
       await expect(
-        registry.connect(unattested).getBirthYearOffset(unattested.address),
+        registry.connect(unattested).getComplianceLevel(unattested.address),
       ).to.be.revertedWithCustomError(registry, "NotAttested");
     });
   });
@@ -444,137 +584,111 @@ describe("IdentityRegistry", () => {
       ).to.be.revertedWithCustomError(registry, "AccessProhibited");
     });
 
-    it("should grant specific attributes with purpose", async () => {
-      // Grant only compliance + blacklist (for TRANSFER_GATING)
-      const mask = 0x04 | 0x08; // COMPLIANCE | BLACKLIST
+    it("should grant only the compliance attribute with purpose", async () => {
       await expect(
         registry
           .connect(user1)
-          .grantAttributeAccess(verifier.address, mask, 3), // Purpose.TRANSFER_GATING = 3
+          .grantAttributeAccess(verifier.address, ATTR.COMPLIANCE, 1), // TRANSFER_GATING
       )
         .to.emit(registry, "AttributeAccessGranted")
-        .withArgs(user1.address, verifier.address, mask, 3);
+        .withArgs(user1.address, verifier.address, ATTR.COMPLIANCE, 1);
 
-      expect(await registry.getGrantedAttributes(user1.address, verifier.address)).to.equal(mask);
+      expect(await registry.getGrantedAttributes(user1.address, verifier.address)).to.equal(
+        ATTR.COMPLIANCE,
+      );
     });
 
     it("should allow verifier to read granted attribute", async () => {
-      const encryptedCompliance = await registry
-        .connect(verifier)
-        .getComplianceLevel(user1.address);
-      const complianceLevel = await fhevm.helpers.decryptUint8({
-        euint8: encryptedCompliance as Handle,
-        contractAddress: proxyAddress,
-        userAddress: verifier.address,
-      });
-      expect(complianceLevel).to.equal(3);
+      expect(await decryptComplianceLevel(user1, verifier)).to.equal(3);
     });
 
     it("should block verifier from reading ungranted attribute", async () => {
-      // birthYearOffset was not granted (mask was 0x0C, not including 0x01)
       await expect(
-        registry.connect(verifier).getBirthYearOffset(user1.address),
+        registry.connect(verifier).getBlacklistStatus(user1.address),
       ).to.be.revertedWithCustomError(registry, "AccessProhibited");
     });
 
+    it("should reject attribute bits outside ATTR_ALL", async () => {
+      for (const mask of [0x01, 0x02, 0x10, 0x0f]) {
+        await expect(registry.connect(user1).grantAttributeAccess(verifier.address, mask, 0))
+          .to.be.revertedWithCustomError(registry, "InvalidAttributeMask")
+          .withArgs(mask);
+      }
+    });
+
     it("should grant all attributes via grantAccessTo", async () => {
-      const other = (await ethers.getSigners())[9];
+      const other = others[3];
       await expect(registry.connect(user1).grantAccessTo(other.address))
         .to.emit(registry, "AttributeAccessGranted")
-        .withArgs(user1.address, other.address, 0x0f, 0); // ATTR_ALL, Purpose.COMPLIANCE_CHECK
+        .withArgs(user1.address, other.address, ATTR.ALL, 0); // Purpose.COMPLIANCE_CHECK
 
-      expect(await registry.getGrantedAttributes(user1.address, other.address)).to.equal(0x0f);
+      expect(await registry.getGrantedAttributes(user1.address, other.address)).to.equal(ATTR.ALL);
     });
 
     it("should reject zero address grantee", async () => {
       await expect(
-        registry.connect(user1).grantAttributeAccess(ethers.ZeroAddress, 0x0f, 0),
+        registry.connect(user1).grantAttributeAccess(ethers.ZeroAddress, ATTR.ALL, 0),
       ).to.be.revertedWithCustomError(registry, "ZeroAddress");
     });
   });
 
   describe("Compliance Checks (x402 Surface)", () => {
-    before(async () => {
-      // Ensure user1 is attested for compliance tests
-      if (!(await registry.isAttested(user1.address))) {
-        await attestUser(user1, 90, 840, 3, false);
-      }
-    });
+    function resultKey(types: string[], values: unknown[]) {
+      return ethers.keccak256(ethers.solidityPacked(types, values));
+    }
 
     it("should pass compliance check when level meets requirement", async () => {
-      // user1 has compliance level 3, check for minLevel 2
       await registry.connect(user1).checkCompliance(user1.address, 2);
-
       const revision = await registry.revisions(user1.address);
-      const key = ethers.keccak256(
-        ethers.solidityPacked(
-          ["address", "string", "uint8", "uint256"],
-          [user1.address, "compliance", 2, revision],
-        ),
+      const key = resultKey(
+        ["address", "string", "uint8", "uint256"],
+        [user1.address, "compliance", 2, revision],
       );
-      const result = await registry.connect(user1).getVerificationResult(key);
-      const decrypted = await fhevm.helpers.decryptBool({
-        ebool: result as Handle,
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-      });
-      expect(decrypted).to.be.true;
+      expect(await decryptVerificationResult(user1, key)).to.be.true;
     });
 
     it("should fail compliance check when level is insufficient", async () => {
-      // user1 has compliance level 3, check for minLevel 5
       await registry.connect(user1).checkCompliance(user1.address, 5);
-
       const revision = await registry.revisions(user1.address);
-      const key = ethers.keccak256(
-        ethers.solidityPacked(
-          ["address", "string", "uint8", "uint256"],
-          [user1.address, "compliance", 5, revision],
-        ),
+      const key = resultKey(
+        ["address", "string", "uint8", "uint256"],
+        [user1.address, "compliance", 5, revision],
       );
-      const result = await registry.connect(user1).getVerificationResult(key);
-      const decrypted = await fhevm.helpers.decryptBool({
-        ebool: result as Handle,
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-      });
-      expect(decrypted).to.be.false;
+      expect(await decryptVerificationResult(user1, key)).to.be.false;
+    });
+
+    it("should fail compliance check for a blacklisted user at a sufficient level", async () => {
+      const blacklisted = others[9];
+      await attestUser(blacklisted, 4, true);
+      await registry.connect(owner).setAuthorizedPolicy(blacklisted.address, true);
+
+      await registry.connect(blacklisted).checkCompliance(blacklisted.address, 1);
+      const revision = await registry.revisions(blacklisted.address);
+      const key = resultKey(
+        ["address", "string", "uint8", "uint256"],
+        [blacklisted.address, "compliance", 1, revision],
+      );
+      expect(await decryptVerificationResult(blacklisted, key)).to.be.false;
     });
 
     it("should check hasMinComplianceLevel individually", async () => {
       await registry.connect(user1).hasMinComplianceLevel(user1.address, 3);
       const revision = await registry.revisions(user1.address);
-      const key = ethers.keccak256(
-        ethers.solidityPacked(
-          ["address", "string", "uint8", "uint256"],
-          [user1.address, "minLevel", 3, revision],
-        ),
+      const key = resultKey(
+        ["address", "string", "uint8", "uint256"],
+        [user1.address, "minLevel", 3, revision],
       );
-      const result = await registry.connect(user1).getVerificationResult(key);
-      const decrypted = await fhevm.helpers.decryptBool({
-        ebool: result as Handle,
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-      });
-      expect(decrypted).to.be.true;
+      expect(await decryptVerificationResult(user1, key)).to.be.true;
     });
 
     it("should check isNotBlacklisted", async () => {
       await registry.connect(user1).isNotBlacklisted(user1.address);
       const revision = await registry.revisions(user1.address);
-      const key = ethers.keccak256(
-        ethers.solidityPacked(
-          ["address", "string", "uint256"],
-          [user1.address, "notBlacklisted", revision],
-        ),
+      const key = resultKey(
+        ["address", "string", "uint256"],
+        [user1.address, "notBlacklisted", revision],
       );
-      const result = await registry.connect(user1).getVerificationResult(key);
-      const decrypted = await fhevm.helpers.decryptBool({
-        ebool: result as Handle,
-        contractAddress: proxyAddress,
-        userAddress: user1.address,
-      });
-      expect(decrypted).to.be.true;
+      expect(await decryptVerificationResult(user1, key)).to.be.true;
     });
   });
 
@@ -592,8 +706,7 @@ describe("IdentityRegistry", () => {
     });
 
     it("should allow registrar to revoke", async () => {
-      // Re-attest user2
-      await attestUser(user2, 100, 276, 2, false);
+      await attestUser(user2, 2, false);
       expect(await registry.isAttested(user2.address)).to.be.true;
 
       await expect(registry.connect(registrar).revokeIdentityFor(user2.address))
@@ -603,6 +716,18 @@ describe("IdentityRegistry", () => {
       expect(await registry.isAttested(user2.address)).to.be.false;
     });
 
+    it("should close every read and predicate after revocation", async () => {
+      await expect(
+        registry.connect(user2).getComplianceLevel(user2.address),
+      ).to.be.revertedWithCustomError(registry, "NotAttested");
+      await expect(
+        registry.connect(user2).getBlacklistStatus(user2.address),
+      ).to.be.revertedWithCustomError(registry, "NotAttested");
+      await expect(
+        registry.connect(user2).checkCompliance(user2.address, 1),
+      ).to.be.revertedWithCustomError(registry, "NotAttested");
+    });
+
     it("should revert when non-registrar calls revokeIdentityFor", async () => {
       await expect(
         registry.connect(user1).revokeIdentityFor(user1.address),
@@ -610,27 +735,43 @@ describe("IdentityRegistry", () => {
     });
 
     it("should revert when revoking non-attested user", async () => {
-      const unattested = (await ethers.getSigners())[8];
+      const unattested = others[8];
       await expect(registry.connect(unattested).revokeIdentity()).to.be.revertedWithCustomError(
         registry,
         "NotAttested",
       );
     });
 
-    it("should allow re-attestation after revocation", async () => {
-      await attestUser(user2, 100, 276, 2, false);
+    it("should re-attest with fresh ciphertexts and no carried-over grants", async () => {
+      await attestUser(user2, 2, false);
+      await registry.connect(user2).grantAttributeAccess(verifier.address, ATTR.COMPLIANCE, 0);
+      expect(await decryptComplianceLevel(user2, verifier)).to.equal(2);
+      await registry.connect(user2).revokeIdentity();
+
+      await attestUser(user2, 1, false);
       expect(await registry.isAttested(user2.address)).to.be.true;
-      expect(await registry.nonces(user2.address)).to.be.greaterThan(0n);
+      expect(await registry.getGrantedAttributes(user2.address, verifier.address)).to.equal(0);
+      await expect(
+        registry.connect(verifier).getComplianceLevel(user2.address),
+      ).to.be.revertedWithCustomError(registry, "AccessProhibited");
+
+      await registry.connect(user2).checkCompliance(user2.address, 2);
+      const revision = await registry.revisions(user2.address);
+      const key = ethers.keccak256(
+        ethers.solidityPacked(
+          ["address", "string", "uint8", "uint256"],
+          [user2.address, "compliance", 2, revision],
+        ),
+      );
+      expect(await decryptVerificationResult(user2, key)).to.be.false;
     });
   });
 
   describe("Constants", () => {
-    it("should expose attribute constants", async () => {
-      expect(await registry.ATTR_BIRTH_YEAR()).to.equal(0x01);
-      expect(await registry.ATTR_COUNTRY()).to.equal(0x02);
-      expect(await registry.ATTR_COMPLIANCE()).to.equal(0x04);
-      expect(await registry.ATTR_BLACKLIST()).to.equal(0x08);
-      expect(await registry.ATTR_ALL()).to.equal(0x0f);
+    it("should expose the attribute constants the package exports", async () => {
+      expect(await registry.ATTR_COMPLIANCE()).to.equal(ATTR.COMPLIANCE);
+      expect(await registry.ATTR_BLACKLIST()).to.equal(ATTR.BLACKLIST);
+      expect(await registry.ATTR_ALL()).to.equal(ATTR.ALL);
     });
   });
 });

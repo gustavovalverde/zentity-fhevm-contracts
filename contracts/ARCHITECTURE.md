@@ -7,12 +7,13 @@ fhEVM flow. It is meant to be a high-level map for developers and reviewers.
 
 ```mermaid
 flowchart TD
-    User["User Wallet + Zama SDK"] -- "1) Encrypt input: externalEuint" --> EncIn["Ciphertext handle + proof"]
-    EncIn -- "2) tx call" --> IR["IdentityRegistry"]
+    Registrar["Registrar + Zama SDK"] -- "1a) Encrypt attributes for the user, sign permit over handles" --> AttIn["Ciphertext handles + proof + permit"]
+    User["User Wallet + Zama SDK"] -- "1b) Encrypt transfer amount" --> EncIn["Ciphertext handle + proof"]
+    AttIn -- "2) attestWithPermit from the user wallet" --> IR["IdentityRegistry"]
     EncIn -- "2) tx call" --> ERC["CompliantERC20"]
 
     subgraph OnChain["On-chain fhEVM"]
-      IR -- "3) Stores encrypted attrs" --> IRState["Encrypted attributes: birthYear/country/compliance/blacklist"]
+      IR -- "3) Stores encrypted attrs" --> IRState["Encrypted attributes: compliance level, blacklist flag"]
       IR -- "4) ACL grants" --> ACL["ACL per ciphertext handle"]
       ERC -- "5) calls" --> CR["ComplianceRules"]
       CR -- "6) queries" --> IR
@@ -27,7 +28,7 @@ flowchart TD
     User -- "9) grantAccessTo ComplianceRules" --> IR
     IR -- "10) AccessGranted event" --> UI["UI / dApp"]
 
-    note1["Encryption happens client-side. Values are stored on-chain as ciphertext handles with ACL permissions."]
+    note1["Values are encrypted before they reach the chain and are stored as ciphertext handles with ACL permissions."]
     note2["ComplianceRules evaluates only for allowed callers; results are encrypted and ACL-protected."]
 
     note1 -.-> User
@@ -35,8 +36,12 @@ flowchart TD
 ```
 
 ### Key points
-- **Encryption happens client-side** using the Zama SDK. Inputs are submitted as
-  `externalEuint*` handles with a proof.
+- **Encryption happens before submission** using the Zama SDK. The registrar
+  encrypts identity attributes for the user's wallet and signs a permit over the
+  ciphertext handles. The user's wallet encrypts token amounts. Inputs are
+  submitted as `externalEuint*` handles with a proof.
+- **No attribute value appears in a transaction.** The attestation permit binds
+  the ciphertext handles, not the values they encrypt.
 - **On-chain storage is always encrypted** (ciphertext handles), guarded by the
   ACL. No plaintext identity data is stored on-chain.
 - **Ciphertexts remain polymorphically encrypted** under FHE operations, so

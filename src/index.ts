@@ -4,7 +4,7 @@
  * ABIs, deployments, and typed helpers for Zentity smart contracts.
  */
 
-import { type Client, type GetContractReturnType, getContract } from "viem";
+import { type Client, type GetContractReturnType, getAddress, getContract } from "viem";
 import baseSepoliaAddressesJson from "../deployments/baseSepolia/addresses.json" with {
   type: "json",
 };
@@ -361,32 +361,29 @@ export function getIdentityRegistryMirror<TClient extends Client>(
 
 // ============ EIP-712 Permit Types ============
 
-/** Attribute bitmask constants for grantAttributeAccess. */
+/** Attribute bitmask constants for grantAttributeAccess and consent. */
 export const ATTR = {
-  BIRTH_YEAR: 0x01,
-  COUNTRY: 0x02,
   COMPLIANCE: 0x04,
   BLACKLIST: 0x08,
-  ALL: 0x0f,
+  ALL: 0x0c,
 } as const;
 
 /** Purpose enum matching the Solidity `IIdentityRegistry.Purpose`. */
 export enum Purpose {
   COMPLIANCE_CHECK = 0,
-  AGE_VERIFICATION = 1,
-  NATIONALITY_CHECK = 2,
-  TRANSFER_GATING = 3,
-  AUDIT = 4,
+  TRANSFER_GATING = 1,
+  AUDIT = 2,
 }
 
-/** EIP-712 type definition for the attestation permit. */
+/**
+ * EIP-712 type definition for the attestation permit. The registrar signs the
+ * ciphertext handles the user submits, never the attribute values.
+ */
 export const ATTEST_PERMIT_TYPES = {
   AttestPermit: [
     { name: "user", type: "address" },
-    { name: "birthYearOffset", type: "uint8" },
-    { name: "countryCode", type: "uint16" },
-    { name: "complianceLevel", type: "uint8" },
-    { name: "isBlacklisted", type: "bool" },
+    { name: "complianceLevelHandle", type: "bytes32" },
+    { name: "isBlacklistedHandle", type: "bytes32" },
     { name: "proofSetHash", type: "bytes32" },
     { name: "policyVersion", type: "uint32" },
     { name: "nonce", type: "uint256" },
@@ -394,22 +391,62 @@ export const ATTEST_PERMIT_TYPES = {
   ],
 } as const;
 
-/** Build the EIP-712 domain for attestation permit signing. */
+/**
+ * Build the EIP-712 domain for attestation permit and consent signing.
+ * Throws when `registryAddress` is not an address.
+ */
 export function getAttestPermitDomain(chainId: number, registryAddress: string) {
   return {
     name: "ZentityIdentityRegistry",
-    version: "2",
+    version: "3",
     chainId,
-    verifyingContract: registryAddress,
+    verifyingContract: getAddress(registryAddress),
   };
 }
 
-/** TypeScript type for the permit struct. */
+/** Ciphertext handles of the encrypted attributes passed to `attestWithPermit`. */
+export interface EncryptedIdentityAttributeHandles {
+  complianceLevel: `0x${string}`;
+  isBlacklisted: `0x${string}`;
+}
+
+/** The EIP-712 `AttestPermit` message a registrar signs. */
+export interface AttestPermitMessage {
+  user: `0x${string}`;
+  complianceLevelHandle: `0x${string}`;
+  isBlacklistedHandle: `0x${string}`;
+  proofSetHash: `0x${string}`;
+  policyVersion: number;
+  nonce: bigint;
+  deadline: bigint;
+}
+
+/**
+ * Build the `AttestPermit` message that authorizes exactly the given encrypted
+ * attributes. Encrypt the attributes for the registry and the user first, then
+ * sign this message and give the user the encrypted attributes with the permit.
+ */
+export function getAttestPermitMessage(params: {
+  user: `0x${string}`;
+  encryptedAttributes: EncryptedIdentityAttributeHandles;
+  proofSetHash: `0x${string}`;
+  policyVersion: number;
+  nonce: bigint;
+  deadline: bigint;
+}): AttestPermitMessage {
+  return {
+    user: params.user,
+    complianceLevelHandle: params.encryptedAttributes.complianceLevel,
+    isBlacklistedHandle: params.encryptedAttributes.isBlacklisted,
+    proofSetHash: params.proofSetHash,
+    policyVersion: params.policyVersion,
+    nonce: params.nonce,
+    deadline: params.deadline,
+  };
+}
+
+/** TypeScript type for the permit struct passed to `attestWithPermit`. */
 export interface AttestPermitData {
-  birthYearOffset: number;
-  countryCode: number;
-  complianceLevel: number;
-  isBlacklisted: boolean;
   proofSetHash: string;
   policyVersion: number;
   deadline: number;

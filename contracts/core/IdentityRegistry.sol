@@ -2,7 +2,7 @@
 // solhint-disable not-rely-on-time
 pragma solidity ^0.8.27;
 
-import {FHE, euint8, euint16, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint8, ebool, externalEuint8, externalEbool} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
@@ -25,15 +25,14 @@ contract IdentityRegistry is
 {
     // ============ Constants ============
 
-    uint8 public constant ATTR_BIRTH_YEAR = 0x01;
-    uint8 public constant ATTR_COUNTRY = 0x02;
     uint8 public constant ATTR_COMPLIANCE = 0x04;
     uint8 public constant ATTR_BLACKLIST = 0x08;
-    uint8 public constant ATTR_ALL = 0x0F;
+    uint8 public constant ATTR_ALL = 0x0C;
 
-    /// @dev EIP-712 typehash for the attestation permit
+    /// @dev EIP-712 typehash for the attestation permit. The registrar signs the
+    ///      ciphertext handles, never the attribute values they encrypt.
     bytes32 public constant ATTEST_PERMIT_TYPEHASH = keccak256(
-        "AttestPermit(address user,uint8 birthYearOffset,uint16 countryCode,uint8 complianceLevel,bool isBlacklisted,bytes32 proofSetHash,uint32 policyVersion,uint256 nonce,uint256 deadline)"
+        "AttestPermit(address user,bytes32 complianceLevelHandle,bytes32 isBlacklistedHandle,bytes32 proofSetHash,uint32 policyVersion,uint256 nonce,uint256 deadline)"
     );
 
     /// @dev EIP-712 typehash for user consent receipt
@@ -43,8 +42,9 @@ contract IdentityRegistry is
 
     // ============ Encrypted Identity Attributes ============
 
-    mapping(address user => euint8 offset) private birthYearOffsets;
-    mapping(address user => euint16 code) private countryCodes;
+    /// @dev Slots of the removed birth-year and country mappings. Keeping them
+    ///      holds every later slot in place if a v2 proxy is ever upgraded.
+    uint256[2] private __removedAttributeSlots;
     mapping(address user => euint8 level) private complianceLevels;
     mapping(address user => ebool status) private blacklistStatuses;
 
@@ -120,7 +120,7 @@ contract IdentityRegistry is
 
         __Ownable2Step_init();
         __Ownable_init(initialOwner);
-        __EIP712_init("ZentityIdentityRegistry", "2");
+        __EIP712_init("ZentityIdentityRegistry", "3");
 
         // Set up FHEVM coprocessor (replaces ZamaEthereumConfig constructor)
         FHE.setCoprocessor(ZamaConfig.getEthereumCoprocessorConfig());
@@ -133,7 +133,7 @@ contract IdentityRegistry is
 
     /// @notice Attest identity with registrar permit and user consent
     ///      If already attested, increments revision and overwrites (re-attestation).
-    /// @param permit Registrar-signed permit with plaintext values
+    /// @param permit Registrar-signed permit over the submitted ciphertext handles
     /// @param consentV User consent EIP-712 signature v component (0 to skip)
     /// @param consentR User consent EIP-712 signature r component
     /// @param consentS User consent EIP-712 signature s component
@@ -154,8 +154,7 @@ contract IdentityRegistry is
 
         uint256 targetRevision = _getTargetRevision(msg.sender);
 
-        // Verify registrar signature over plaintext values
-        _verifyPermit(permit);
+        _verifyPermit(permit, encryptedAttributes);
 
         // Verify user consent if provided (v != 0 signals consent is present)
         if (consentV != 0) {
@@ -186,17 +185,21 @@ contract IdentityRegistry is
         return currentRevision;
     }
 
-    /// @dev Verify the registrar's EIP-712 signature and increment nonce
-    function _verifyPermit(AttestPermitData calldata permit) internal {
+    /// @dev Verify the registrar's EIP-712 signature over the submitted ciphertext
+    ///      handles and increment nonce. A handle commits to its ZK-proven ciphertext,
+    ///      and `FHE.fromExternal` only accepts it with a coprocessor-signed proof for
+    ///      this user and contract, so the signature authorizes exactly these ciphertexts.
+    function _verifyPermit(
+        AttestPermitData calldata permit,
+        EncryptedIdentityAttributes calldata encryptedAttributes
+    ) internal {
         uint256 currentNonce = nonces[msg.sender];
         bytes32 structHash = keccak256(
             abi.encode(
                 ATTEST_PERMIT_TYPEHASH,
                 msg.sender,
-                permit.birthYearOffset,
-                permit.countryCode,
-                permit.complianceLevel,
-                permit.isBlacklisted,
+                externalEuint8.unwrap(encryptedAttributes.complianceLevel),
+                externalEbool.unwrap(encryptedAttributes.isBlacklisted),
                 permit.proofSetHash,
                 permit.policyVersion,
                 currentNonce,
@@ -238,28 +241,17 @@ contract IdentityRegistry is
 
     /// @dev Convert external encrypted inputs, store, and grant ACL permissions
     function _storeEncryptedValues(EncryptedIdentityAttributes calldata encryptedAttributes) internal {
-        euint8 encByo = FHE.fromExternal(
-            encryptedAttributes.birthYearOffset,
-            encryptedAttributes.inputProof
-        );
-        euint16 encCc = FHE.fromExternal(encryptedAttributes.countryCode, encryptedAttributes.inputProof);
         euint8 encCl = FHE.fromExternal(
             encryptedAttributes.complianceLevel,
             encryptedAttributes.inputProof
         );
         ebool encBl = FHE.fromExternal(encryptedAttributes.isBlacklisted, encryptedAttributes.inputProof);
 
-        birthYearOffsets[msg.sender] = encByo;
-        countryCodes[msg.sender] = encCc;
         complianceLevels[msg.sender] = encCl;
         blacklistStatuses[msg.sender] = encBl;
 
-        FHE.allowThis(encByo);
-        FHE.allowThis(encCc);
         FHE.allowThis(encCl);
         FHE.allowThis(encBl);
-        FHE.allow(encByo, msg.sender);
-        FHE.allow(encCc, msg.sender);
         FHE.allow(encCl, msg.sender);
         FHE.allow(encBl, msg.sender);
     }
@@ -284,8 +276,6 @@ contract IdentityRegistry is
         nonces[user]++;
 
         // Zero out encrypted values (new ciphertext handles)
-        birthYearOffsets[user] = FHE.asEuint8(0);
-        countryCodes[user] = FHE.asEuint16(0);
         complianceLevels[user] = FHE.asEuint8(0);
         blacklistStatuses[user] = FHE.asEbool(false);
 
@@ -307,18 +297,13 @@ contract IdentityRegistry is
         Purpose purpose
     ) external whenAttested(msg.sender) {
         if (grantee == address(0)) revert ZeroAddress();
+        if (attributeMask & ~ATTR_ALL != 0) revert InvalidAttributeMask(attributeMask);
 
         // Grants are scoped to the current attestation revision
         bytes32 grantKey = keccak256(abi.encodePacked(msg.sender, grantee, revisions[msg.sender]));
         attributeGrants[grantKey] |= attributeMask;
 
         // Grant FHE ACL per selected attribute
-        if (attributeMask & ATTR_BIRTH_YEAR != 0) {
-            FHE.allow(birthYearOffsets[msg.sender], grantee);
-        }
-        if (attributeMask & ATTR_COUNTRY != 0) {
-            FHE.allow(countryCodes[msg.sender], grantee);
-        }
         if (attributeMask & ATTR_COMPLIANCE != 0) {
             FHE.allow(complianceLevels[msg.sender], grantee);
         }
@@ -336,8 +321,6 @@ contract IdentityRegistry is
         bytes32 grantKey = keccak256(abi.encodePacked(msg.sender, grantee, revisions[msg.sender]));
         attributeGrants[grantKey] = ATTR_ALL;
 
-        FHE.allow(birthYearOffsets[msg.sender], grantee);
-        FHE.allow(countryCodes[msg.sender], grantee);
         FHE.allow(complianceLevels[msg.sender], grantee);
         FHE.allow(blacklistStatuses[msg.sender], grantee);
 
@@ -381,21 +364,6 @@ contract IdentityRegistry is
     }
 
     /// @inheritdoc IIdentityRegistry
-    function isFromCountry(
-        address user,
-        uint16 country
-    ) external whenAttested(user) onlyAuthorizedPolicy returns (ebool) {
-        ebool result = FHE.eq(countryCodes[user], FHE.asEuint16(country));
-
-        bytes32 key = keccak256(abi.encodePacked(user, "country", country, revisions[user]));
-        verificationResults[key] = result;
-        FHE.allowThis(result);
-        FHE.allow(result, msg.sender);
-
-        return result;
-    }
-
-    /// @inheritdoc IIdentityRegistry
     function isNotBlacklisted(address user) external whenAttested(user) onlyAuthorizedPolicy returns (ebool) {
         ebool result = FHE.not(blacklistStatuses[user]);
 
@@ -408,18 +376,6 @@ contract IdentityRegistry is
     }
 
     // ============ Encrypted Attribute Getters ============
-
-    /// @inheritdoc IIdentityRegistry
-    function getBirthYearOffset(address user) external view whenAttested(user) returns (euint8) {
-        if (!FHE.isSenderAllowed(birthYearOffsets[user])) revert AccessProhibited();
-        return birthYearOffsets[user];
-    }
-
-    /// @inheritdoc IIdentityRegistry
-    function getCountryCode(address user) external view whenAttested(user) returns (euint16) {
-        if (!FHE.isSenderAllowed(countryCodes[user])) revert AccessProhibited();
-        return countryCodes[user];
-    }
 
     /// @inheritdoc IIdentityRegistry
     function getComplianceLevel(address user) external view whenAttested(user) returns (euint8) {

@@ -62,6 +62,42 @@ const fullyCompliant = await client.readContract({
 
 The same typed ABIs are available from `@zentity/contracts/abi`. The raw JSON ABIs stay available at `@zentity/contracts/abi/<ContractName>`, for example `@zentity/contracts/abi/IdentityRegistryMirror`; JSON imports are not const-typed.
 
+## Attestation permits
+
+`IdentityRegistry` stores two encrypted attributes for each wallet: the compliance level and the blacklist flag. A registrar authorizes each attestation, and the user's wallet submits it:
+
+1. The registrar encrypts both attributes with the Zama SDK, for the registry address and the user's wallet, under one input proof.
+2. The registrar signs an EIP-712 `AttestPermit` over the resulting ciphertext handles. The permit carries no attribute value, so neither the signature nor the transaction reveals one.
+3. The user's wallet calls `attestWithPermit` with the permit and the encrypted attributes.
+
+The contract accepts the permit only together with the exact ciphertexts it was signed for. The registrar signs with the package helpers:
+
+```ts
+import {
+  ATTEST_PERMIT_TYPES,
+  getAttestPermitDomain,
+  getAttestPermitMessage,
+} from "@zentity/contracts";
+
+// encryptedAttributes is { complianceLevel, isBlacklisted, inputProof }:
+// the euint8 and ebool handles and the proof that the registrar's encryption returned.
+const signature = await registrarAccount.signTypedData({
+  domain: getAttestPermitDomain(chainId, registryAddress),
+  types: ATTEST_PERMIT_TYPES,
+  primaryType: "AttestPermit",
+  message: getAttestPermitMessage({
+    user,
+    encryptedAttributes,
+    proofSetHash,
+    policyVersion,
+    nonce, // registry.read.nonces([user])
+    deadline,
+  }),
+});
+```
+
+The user then submits `{ proofSetHash, policyVersion, deadline, v, r, s }`, with `v`, `r`, and `s` taken from the signature, and the same `encryptedAttributes`.
+
 ## Networks
 
 | Network | Chain ID | Contract family | Notes |
@@ -146,6 +182,8 @@ The stable TypeScript surface is:
 - `getIdentityRegistryMirrorAddress()`
 - `getIdentityRegistry()`, `getIdentityRegistryMirror()`, returning `IdentityRegistryContract` and `IdentityRegistryMirrorContract`
 - `attestedOnlyLevel`, `complianceLevels`
+- `ATTEST_PERMIT_TYPES`, `getAttestPermitDomain()`, `getAttestPermitMessage()`, and the `AttestPermitData` type, for registrar permits
+- `CONSENT_TYPES`, `getConsentRevision()`, `ATTR`, and `Purpose`, for user consent and attribute grants
 
 Generated TypeChain sources and Hardhat deployment internals are not part of the public package API.
 
