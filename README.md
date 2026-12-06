@@ -135,7 +135,8 @@ registry initializes its EIP-712 domain at version `3`. Set the intended owner
 and registrar addresses before providing the owner's deployment key. The deploy
 command checks that the key belongs to the expected owner before sending any
 transaction. It grants the configured registrar permission, whether that address
-is the owner or a separate account.
+is the owner or a separate account. The registrar is also the token’s initial
+minter. The token owner can administer the minter role.
 
 ```bash
 export CONFIDENTIAL_CHAIN_OWNER_ADDRESS=0x...
@@ -153,7 +154,7 @@ Wait for the deployment transactions to finalize, then run read-only validation
 with the same independently configured owner and registrar addresses. The
 validator checks both roles, the recorded proxy implementation and executable
 runtime, the permit typehash and domain, and the registry, policy, and token
-wiring.
+wiring, including the exact token minter.
 
 ```bash
 bun run validate:sepolia
@@ -162,26 +163,28 @@ bun run print:deployments sepolia --env
 
 ### Base Sepolia mirror
 
-Upgrade the existing proxy in place. The command uses the proxy address from
-`deployments/baseSepolia/addresses.json`, verifies that the signer owns it, and
-deploys the generation-aware implementation. The upgrade preserves the proxy,
-registrar, and existing entries. The command updates the manifest with the new
-implementation address after checking the upgrade. Preserve the
-`baseSepolia-mirror-generations-v1` Ignition journal for retries.
+Upgrade the existing proxy in place. Configure the expected owner and registrar
+addresses independently. The upgrade verifies that the signer is the expected
+proxy owner and that the registrar is authorized. It preserves the proxy,
+registrar, and existing entries.
 
 ```bash
-BASE_SEPOLIA_RPC_URL=https://sepolia.base.org \
-BASE_SEPOLIA_PRIVATE_KEY=0x... \
-bun run upgrade:base-sepolia
+export BASE_SEPOLIA_OWNER_ADDRESS=0x...
+export BASE_SEPOLIA_REGISTRAR_ADDRESS=0x...
+export BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
+BASE_SEPOLIA_PRIVATE_KEY=0x... bun run upgrade:base-sepolia
 ```
 
-Use the proxy owner's key for `BASE_SEPOLIA_PRIVATE_KEY`. The validator checks
-the implementation in the manifest, reads the generation getter, and checks the
-registrar listed in `ignition/parameters/baseSepolia.json`. Run it after the
-upgrade finalizes.
+The `baseSepolia-mirror-generations-v1` Ignition journal records the upgrade.
+Consolidation and environment export require the entire upgrade to succeed
+before reporting the proxy and its new implementation. Preserve the journal
+with the release manifest.
+
+After finality, validate read-only with the same expected addresses. The
+validator checks both roles, the recorded implementation, and the generation
+getter.
 
 ```bash
-BASE_SEPOLIA_RPC_URL=https://sepolia.base.org \
 bun run validate:base-sepolia
 ```
 
@@ -198,7 +201,7 @@ NEXT_PUBLIC_ENABLE_BASE_SEPOLIA=true
 ```
 
 `BASE_SEPOLIA_REGISTRAR_PRIVATE_KEY` must correspond to the registrar address
-configured during deployment. The deployed Base Sepolia manifest is shipped as
+configured for release validation. The deployed Base Sepolia manifest is shipped as
 `@zentity/contracts/deployments/baseSepolia`, so application code should use the
 package manifest by default and reserve env address overrides for alternate
 deployments.

@@ -56,7 +56,12 @@ describe("Full Integration Flow", () => {
 
     // 3. CompliantERC20
     const tokFactory = await ethers.getContractFactory("CompliantERC20");
-    const tok = await tokFactory.deploy("Zentity Token", "ZTY", complianceAddress);
+    const tok = await tokFactory.deploy(
+      "Zentity Token",
+      "ZTY",
+      complianceAddress,
+      registrar.address,
+    );
     await tok.waitForDeployment();
 
     // Wire: token as authorized caller on ComplianceRules
@@ -140,7 +145,7 @@ describe("Full Integration Flow", () => {
   });
 
   it("should mint tokens to Alice", async () => {
-    await (await token.connect(owner).mint(alice.address, 5n * TOKEN)).wait();
+    await (await token.connect(registrar).mint(alice.address, 5n * TOKEN)).wait();
     expect(await token.totalSupply()).to.equal(5n * TOKEN);
   });
 

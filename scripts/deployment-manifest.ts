@@ -1,11 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  type ChainId,
-  type ContractName,
-  chainIdByNetwork,
-  type NetworkName,
-} from "../src/contract-names.js";
+import type { ChainId, ContractName, NetworkName } from "../src/contract-names.js";
 
 export const rootDir = join(import.meta.dirname, "..");
 
@@ -28,14 +23,12 @@ export const ignitionFutureIds: Record<ContractName, string> = {
 
 export const sepoliaReleaseId = "sepolia-consent-permits-v3";
 
-/** The journal that may publish a manifest for this release. */
-export function ignitionDeploymentDir(network: NetworkName): string {
-  return join(
-    rootDir,
-    "ignition",
-    "deployments",
-    network === "sepolia" ? sepoliaReleaseId : `chain-${chainIdByNetwork[network]}`,
-  );
+export function mirrorUpgradeDeploymentId(network: "localhost" | "baseSepolia"): string {
+  return `${network}-mirror-generations-v1`;
+}
+
+export function ignitionDeploymentDir(deploymentId: string): string {
+  return join(rootDir, "ignition", "deployments", deploymentId);
 }
 
 export function manifestPath(network: NetworkName): string {

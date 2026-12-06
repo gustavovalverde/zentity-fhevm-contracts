@@ -22,6 +22,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     mapping(address owner => mapping(address spender => euint64 allowance)) private allowances;
 
     IComplianceRules public complianceChecker;
+    address public minter;
 
     struct EncryptedTokenAmount {
         externalEuint64 amount;
@@ -31,19 +32,24 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     event Transfer(address indexed from, address indexed to);
     event Approval(address indexed owner, address indexed spender);
     event Mint(address indexed to, uint256 indexed amount);
+    event MinterUpdated(address indexed minter);
     event ComplianceCheckerUpdated(address indexed newChecker);
 
     error ComplianceCheckerNotSet();
     error UnauthorizedCiphertext();
     error TotalSupplyOverflow();
+    error UnauthorizedMinter();
+    error InvalidMinter();
 
     constructor(
         string memory tokenName,
         string memory tokenSymbol,
-        address checker
+        address checker,
+        address initialMinter
     ) Ownable(msg.sender) {
         name = tokenName;
         symbol = tokenSymbol;
+        _setMinter(initialMinter);
         if (checker != address(0)) {
             complianceChecker = IComplianceRules(checker);
         }
@@ -56,7 +62,18 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
         emit ComplianceCheckerUpdated(checker);
     }
 
-    function mint(address to, uint256 amount) external onlyOwner {
+    function setMinter(address newMinter) external onlyOwner {
+        _setMinter(newMinter);
+    }
+
+    function _setMinter(address newMinter) private {
+        if (newMinter == address(0)) revert InvalidMinter();
+        minter = newMinter;
+        emit MinterUpdated(newMinter);
+    }
+
+    function mint(address to, uint256 amount) external {
+        if (msg.sender != minter) revert UnauthorizedMinter();
         if (amount > type(uint64).max) revert TotalSupplyOverflow();
         if (totalSupply + amount > type(uint64).max) revert TotalSupplyOverflow();
 

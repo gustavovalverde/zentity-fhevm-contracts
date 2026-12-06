@@ -20,7 +20,8 @@ describe("Ownership transfers", () => {
 
   async function deployCompliantERC20(checkerAddress: string) {
     const factory = await ethers.getContractFactory("CompliantERC20");
-    const contract = await factory.deploy("Zentity Token", "ZTY", checkerAddress);
+    const [owner] = await ethers.getSigners();
+    const contract = await factory.deploy("Zentity Token", "ZTY", checkerAddress, owner.address);
     await contract.waitForDeployment();
     return contract;
   }

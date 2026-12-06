@@ -2,7 +2,7 @@ import hre from "hardhat";
 import ConfidentialRelease from "../ignition/modules/ConfidentialRelease.js";
 import { chainIdByNetwork } from "../src/contract-names.js";
 import { sepoliaReleaseId } from "./deployment-manifest.js";
-import { expectedSepoliaRoles } from "./sepolia-roles.js";
+import { expectedSepoliaRoles } from "./deployment-roles.js";
 
 const { owner, registrar } = expectedSepoliaRoles();
 const { networkName, ethers, ignition } = await hre.network.create();
@@ -21,6 +21,6 @@ if (signer?.address !== owner) {
 
 await ignition.deploy(ConfidentialRelease, {
   deploymentId: sepoliaReleaseId,
-  parameters: { ConfidentialRelease: { registrar } },
+  parameters: { Confidential: { minter: registrar }, ConfidentialRelease: { registrar } },
   displayUi: true,
 });

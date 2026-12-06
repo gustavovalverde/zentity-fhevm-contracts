@@ -16,3 +16,5 @@ The registry now stores only the encrypted compliance level and blacklist flag. 
 Registrars must encrypt the two attributes themselves, for the registry and the user's wallet, sign the permit over the returned handles, and give the user the encrypted attributes with the permit. User consent signatures use the version `"3"` domain.
 
 Deploy a new `IdentityRegistry` proxy rather than upgrading an existing one. A proxy upgraded in place keeps domain version `"2"` and rejects the new permits. Identities attested on earlier deployments must be attested again.
+
+`CompliantERC20` takes an explicit initial minter address. The owner administers the minter role, and only the configured minter can mint. Sepolia deployment configures the app registrar as the token minter.

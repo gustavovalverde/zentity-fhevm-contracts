@@ -19,6 +19,11 @@ export const compliantErc20Abi = [
         "internalType": "address",
         "name": "checker",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "initialMinter",
+        "type": "address"
       }
     ],
     "stateMutability": "nonpayable",
@@ -27,6 +32,11 @@ export const compliantErc20Abi = [
   {
     "inputs": [],
     "name": "ComplianceCheckerNotSet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMinter",
     "type": "error"
   },
   {
@@ -75,6 +85,11 @@ export const compliantErc20Abi = [
   {
     "inputs": [],
     "name": "UnauthorizedCiphertext",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UnauthorizedMinter",
     "type": "error"
   },
   {
@@ -131,6 +146,19 @@ export const compliantErc20Abi = [
       }
     ],
     "name": "Mint",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "minter",
+        "type": "address"
+      }
+    ],
+    "name": "MinterUpdated",
     "type": "event"
   },
   {
@@ -348,6 +376,19 @@ export const compliantErc20Abi = [
   },
   {
     "inputs": [],
+    "name": "minter",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "name",
     "outputs": [
       {
@@ -401,6 +442,19 @@ export const compliantErc20Abi = [
       }
     ],
     "name": "setComplianceChecker",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newMinter",
+        "type": "address"
+      }
+    ],
+    "name": "setMinter",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

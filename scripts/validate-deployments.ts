@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import hre from "hardhat";
 import {
   type ContractName,
@@ -10,14 +8,13 @@ import {
   mirrorContractNames,
   type NetworkName,
 } from "../src/contract-names.js";
-import { manifestPath, readManifest, rootDir } from "./deployment-manifest.js";
+import { manifestPath, readManifest } from "./deployment-manifest.js";
+import { expectedBaseSepoliaRoles, expectedSepoliaRoles } from "./deployment-roles.js";
 import {
   assertMirrorGenerationRelease,
   assertRegistryPermitRelease,
   assertReleaseRuntime,
 } from "./release-validation.js";
-
-import { expectedSepoliaRoles } from "./sepolia-roles.js";
 
 const LOCAL_NETWORKS = new Set<string>(["hardhat", "localhost"]);
 
@@ -30,6 +27,8 @@ const { ethers } = connection;
 const shouldRunWriteChecks = process.env.DEPLOYMENT_VALIDATION_WRITES === "true";
 const local = LOCAL_NETWORKS.has(connection.networkName);
 const sepoliaRoles = connection.networkName === "sepolia" ? expectedSepoliaRoles() : null;
+const baseSepoliaRoles =
+  connection.networkName === "baseSepolia" ? expectedBaseSepoliaRoles() : null;
 if (shouldRunWriteChecks && !local) {
   throw new Error("Write validation is only allowed on local Hardhat networks");
 }
@@ -190,12 +189,17 @@ async function validateCompliantErc20Deployment(deployments: DeploymentRecords):
   const token = await ethers.getContractAt("CompliantERC20", tokenDeployment.address);
 
   await assertReleaseRuntime(connection, "CompliantERC20", tokenDeployment.address, blockTag);
-  const [tokenName, tokenSymbol, complianceChecker] = await Promise.all([
+  const [tokenName, tokenSymbol, complianceChecker, minter] = await Promise.all([
     token.name(read),
     token.symbol(read),
     token.complianceChecker(read),
+    token.minter(read),
   ]);
 
+  const expectedMinter = sepoliaRoles?.registrar ?? (await getDeployerAddress());
+  if (ethers.getAddress(minter) !== expectedMinter) {
+    throw new Error(`CompliantERC20 minter is ${minter}, expected ${expectedMinter}`);
+  }
   if (tokenName !== "Zentity Token") {
     throw new Error(`CompliantERC20 name is "${tokenName}", expected "Zentity Token"`);
   }
@@ -213,21 +217,6 @@ async function validateCompliantErc20Deployment(deployments: DeploymentRecords):
 async function getDeployerAddress(): Promise<string> {
   const [deployer] = await ethers.getSigners();
   return deployer.address;
-}
-
-/** Base Sepolia takes its registrar from the Ignition parameters; local deployments use the deployer. */
-async function getExpectedMirrorRegistrar(network: NetworkName): Promise<string> {
-  if (network !== "baseSepolia") {
-    return getDeployerAddress();
-  }
-  const parameters = JSON.parse(
-    readFileSync(join(rootDir, "ignition/parameters/baseSepolia.json"), "utf8"),
-  ) as { IdentityRegistryMirror?: { registrar?: string } };
-  const registrar = parameters.IdentityRegistryMirror?.registrar;
-  if (!registrar) {
-    throw new Error("ignition/parameters/baseSepolia.json does not set the mirror registrar");
-  }
-  return registrar;
 }
 
 async function validateMirrorWritePath(
@@ -278,7 +267,6 @@ async function validateMirrorWritePath(
 
 async function validateIdentityRegistryMirrorDeployment(
   deployments: DeploymentRecords,
-  network: NetworkName,
 ): Promise<void> {
   const mirrorDeployment = deployments.IdentityRegistryMirror;
   if (!mirrorDeployment) {
@@ -292,7 +280,8 @@ async function validateIdentityRegistryMirrorDeployment(
     blockTag,
   );
   const mirror = await ethers.getContractAt("IdentityRegistryMirror", mirrorDeployment.address);
-  const expectedRegistrar = await getExpectedMirrorRegistrar(network);
+  const expectedOwner = baseSepoliaRoles?.owner ?? (await getDeployerAddress());
+  const expectedRegistrar = baseSepoliaRoles?.registrar ?? expectedOwner;
 
   const [owner, minComplianceLevel, maxComplianceLevel, isExpectedRegistrar] = await Promise.all([
     mirror.owner(read),
@@ -301,8 +290,8 @@ async function validateIdentityRegistryMirrorDeployment(
     mirror.registrars(expectedRegistrar, read),
   ]);
 
-  if (owner === ethers.ZeroAddress) {
-    throw new Error("IdentityRegistryMirror owner is the zero address");
+  if (ethers.getAddress(owner) !== expectedOwner) {
+    throw new Error(`IdentityRegistryMirror owner is ${owner}, expected ${expectedOwner}`);
   }
   if (minComplianceLevel !== 1n) {
     throw new Error(
@@ -336,7 +325,7 @@ async function runDeploymentValidation(): Promise<void> {
   await validateIdentityRegistryDeployment(deployments, network);
   await validateComplianceRulesDeployment(deployments);
   await validateCompliantErc20Deployment(deployments);
-  await validateIdentityRegistryMirrorDeployment(deployments, network);
+  await validateIdentityRegistryMirrorDeployment(deployments);
 
   console.log(`Deployment validation passed for ${network}`);
 }

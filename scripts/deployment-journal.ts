@@ -3,11 +3,15 @@ import { type IgnitionModule, status } from "@nomicfoundation/ignition-core";
 import Confidential from "../ignition/modules/Confidential.js";
 import ConfidentialRelease from "../ignition/modules/ConfidentialRelease.js";
 import IdentityRegistryMirror from "../ignition/modules/IdentityRegistryMirror.js";
+import IdentityRegistryMirrorUpgrade from "../ignition/modules/IdentityRegistryMirrorUpgrade.js";
 import { chainIdByNetwork, contractNames, type NetworkName } from "../src/contract-names.js";
 import {
   type DeploymentManifest,
   ignitionDeploymentDir,
   ignitionFutureIds,
+  mirrorUpgradeDeploymentId,
+  readManifest,
+  sepoliaReleaseId,
 } from "./deployment-manifest.js";
 
 function futureIds(module: IgnitionModule): string[] {
@@ -17,17 +21,9 @@ function futureIds(module: IgnitionModule): string[] {
   ];
 }
 
-export async function deploymentManifestFromJournal(
-  network: NetworkName,
-): Promise<DeploymentManifest | null> {
-  const modules =
-    network === "localhost"
-      ? [Confidential, IdentityRegistryMirror]
-      : network === "sepolia"
-        ? [ConfidentialRelease]
-        : [];
-  const directory = ignitionDeploymentDir(network);
-  if (!modules.length || !existsSync(directory)) {
+async function completedJournal(network: NetworkName, id: string, modules: IgnitionModule[]) {
+  const directory = ignitionDeploymentDir(id);
+  if (!existsSync(directory)) {
     return null;
   }
 
@@ -37,7 +33,7 @@ export async function deploymentManifestFromJournal(
   }
   const successful = new Set(deployment.successful);
   const incomplete = new Set([
-    ...modules.flatMap(futureIds).filter((id) => !successful.has(id)),
+    ...modules.flatMap(futureIds).filter((futureId) => !successful.has(futureId)),
     ...deployment.started,
     ...[...deployment.failed, ...deployment.held, ...deployment.timedOut].map(
       ({ futureId }) => futureId,
@@ -48,15 +44,38 @@ export async function deploymentManifestFromJournal(
       `Incomplete Ignition journal ${directory}: ${[...incomplete].sort().join(", ")}`,
     );
   }
+  return deployment;
+}
 
-  const contracts: DeploymentManifest["contracts"] = {};
+export async function deploymentManifestFromJournal(
+  network: NetworkName,
+): Promise<DeploymentManifest | null> {
+  const chainId = chainIdByNetwork[network];
+  const initial =
+    network === "localhost"
+      ? await completedJournal(network, `chain-${chainId}`, [Confidential, IdentityRegistryMirror])
+      : network === "sepolia"
+        ? await completedJournal(network, sepoliaReleaseId, [ConfidentialRelease])
+        : null;
+  const upgrade =
+    network === "localhost" || network === "baseSepolia"
+      ? await completedJournal(network, mirrorUpgradeDeploymentId(network), [
+          IdentityRegistryMirrorUpgrade,
+        ])
+      : null;
+  if (!initial && !upgrade) {
+    return null;
+  }
+
+  const published = readManifest(network);
+  const contracts: DeploymentManifest["contracts"] = initial ? {} : { ...published?.contracts };
   for (const name of contractNames) {
     const id = ignitionFutureIds[name];
-    const deployed = deployment.contracts[id];
+    const deployed = initial?.contracts[id];
     if (deployed) {
-      const implementation = deployment.contracts[`${id}_Implementation`];
+      const implementation = initial?.contracts[`${id}_Implementation`];
       if ((name === "IdentityRegistry" || name === "IdentityRegistryMirror") && !implementation) {
-        throw new Error(`Missing implementation for ${name} in ${directory}`);
+        throw new Error(`Missing implementation for ${name} in the ${network} journal`);
       }
       contracts[name] = {
         address: deployed.address,
@@ -64,5 +83,20 @@ export async function deploymentManifestFromJournal(
       };
     }
   }
-  return { network, chainId: chainIdByNetwork[network], contracts };
+
+  if (upgrade) {
+    const futures = IdentityRegistryMirrorUpgrade.results;
+    const proxy = upgrade.contracts[futures.proxy.id];
+    const implementation = upgrade.contracts[futures.implementation.id];
+    const original = contracts.IdentityRegistryMirror?.address;
+    if (!proxy || !implementation || proxy.address.toLowerCase() !== original?.toLowerCase()) {
+      throw new Error(`Mirror upgrade journal does not match the existing ${network} proxy`);
+    }
+    contracts.IdentityRegistryMirror = {
+      address: proxy.address,
+      implementationAddress: implementation.address,
+    };
+  }
+
+  return { network, chainId, contracts };
 }

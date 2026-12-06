@@ -70,7 +70,13 @@ describe("Consent-bound permit release commands", () => {
 
     const { identityRegistry, complianceRules, compliantErc20 } = await ignition.deploy(
       ConfidentialRelease,
-      { parameters: { ConfidentialRelease: { registrar: registrar.address } }, displayUi: false },
+      {
+        parameters: {
+          Confidential: { minter: registrar.address },
+          ConfidentialRelease: { registrar: registrar.address },
+        },
+        displayUi: false,
+      },
     );
     const proxy = await identityRegistry.getAddress();
     const blockTag = await ethers.provider.getBlockNumber();
@@ -90,6 +96,34 @@ describe("Consent-bound permit release commands", () => {
     expect(await identityRegistry.authorizedPolicies(rules)).to.equal(true);
     expect(await complianceRules.authorizedCallers(token)).to.equal(true);
     expect(await compliantErc20.complianceChecker()).to.equal(rules);
+  });
+
+  it("lets the configured registrar mint without giving the owner implicit mint authority", async () => {
+    const [owner, registrar, user] = await ethers.getSigners();
+    const { compliantErc20 } = await ignition.deploy(ConfidentialRelease, {
+      parameters: {
+        Confidential: { minter: registrar.address },
+        ConfidentialRelease: { registrar: registrar.address },
+      },
+      displayUi: false,
+    });
+    const token = await ethers.getContractAt("CompliantERC20", await compliantErc20.getAddress());
+    await expect(token.connect(registrar).mint(user.address, 1n))
+      .to.emit(token, "Mint")
+      .withArgs(user.address, 1n);
+    await expect(token.connect(owner).mint(user.address, 1n)).to.be.revertedWithCustomError(
+      token,
+      "UnauthorizedMinter",
+    );
+    expect(await token.minter()).to.equal(registrar.address);
+    expect(await token.owner()).to.equal(owner.address);
+    expect(await token.totalSupply()).to.equal(1n);
+    await expect(token.connect(registrar).setMinter(owner.address)).to.be.revertedWithCustomError(
+      token,
+      "OwnableUnauthorizedAccount",
+    );
+    await token.connect(owner).setMinter(owner.address);
+    await expect(token.connect(owner).mint(user.address, 1n)).to.emit(token, "Mint");
   });
 
   it("rejects the recorded mirror then upgrades that proxy and keeps its populated entry", async () => {
