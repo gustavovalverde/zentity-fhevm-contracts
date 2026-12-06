@@ -241,6 +241,8 @@ contract IdentityRegistry is
 
     /// @dev Convert external encrypted inputs, store, and grant ACL permissions
     function _storeEncryptedValues(EncryptedIdentityAttributes calldata encryptedAttributes) internal {
+        // With an empty proof, FHE.fromExternal skips the coprocessor signature check.
+        if (encryptedAttributes.inputProof.length == 0) revert MissingInputProof();
         euint8 encCl = FHE.fromExternal(
             encryptedAttributes.complianceLevel,
             encryptedAttributes.inputProof

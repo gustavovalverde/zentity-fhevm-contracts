@@ -199,8 +199,9 @@ attribute value. The binding is exact for these reasons:
 
 - A handle commits to its ZK-proven ciphertext: it is derived from a hash of
   the ciphertext with its proof.
-- `FHE.fromExternal` accepts a handle only with an input proof that the
-  coprocessors signed for this user, this registry, and this chain.
+- The registry rejects an empty input proof, and `FHE.fromExternal` accepts a
+  handle only with an input proof that the coprocessors signed for this user,
+  this registry, and this chain.
 - The contract recomputes the permit hash from the handles the user submits,
   so any other ciphertext fails the registrar signature check.
 

@@ -82,6 +82,9 @@ interface IIdentityRegistry {
     /// @notice Thrown when caller lacks FHE permission for encrypted data
     error AccessProhibited();
 
+    /// @notice Thrown when encrypted attributes arrive without a coprocessor input proof
+    error MissingInputProof();
+
     /// @notice Thrown when an attribute mask sets bits outside `ATTR_ALL`
     error InvalidAttributeMask(uint8 attributeMask);
 

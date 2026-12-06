@@ -95,6 +95,11 @@ export const identityRegistryAbi = [
   },
   {
     "inputs": [],
+    "name": "MissingInputProof",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "NotAttested",
     "type": "error"
   },

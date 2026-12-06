@@ -346,6 +346,20 @@ describe("IdentityRegistry", () => {
       ).to.be.revertedWithCustomError(registry, "InvalidPermit");
     });
 
+    it("rejects signed handles submitted without an input proof", async () => {
+      const approved = await encryptFor(holder, 3, false);
+      const permit = await permitFor(approved);
+
+      await expect(
+        registry
+          .connect(holder)
+          .attestWithPermit(permit, 0, ethers.ZeroHash, ethers.ZeroHash, 0, 0, {
+            ...approved,
+            inputProof: "0x",
+          }),
+      ).to.be.revertedWithCustomError(registry, "MissingInputProof");
+    });
+
     it("rejects a permit when one ciphertext handle is replaced", async () => {
       const approved = await encryptFor(holder, 3, true);
       const other = await encryptFor(holder, 3, false);
