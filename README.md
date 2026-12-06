@@ -130,31 +130,59 @@ The node runs Zama's cleartext FHEVM host contracts, so encrypted values can be 
 
 ### Ethereum Sepolia confidential contracts
 
+Deploy a fresh IdentityRegistry proxy, ComplianceRules, and CompliantERC20. The
+registry initializes its EIP-712 domain at version `3`. The command uses the
+`sepolia-consent-permits-v3` Ignition deployment ID and consolidates addresses
+and the implementation address from that journal. A retry resumes the same
+release journal. Preserve the journal along with the release manifest.
+
 ```bash
 CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
 CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x... \
 bun run deploy:sepolia
 ```
 
-Print app env values:
+Wait for the deployment transactions to finalize, then run read-only validation.
+The validator checks the exact runtime and proxy implementation recorded by the
+release, the permit typehash and domain, and the registry, policy, and token
+wiring. The deployer is the initial registrar. Set
+`CONFIDENTIAL_CHAIN_REGISTRAR_ADDRESS` on the validator when checking a different
+registrar that the owner has authorized.
 
 ```bash
+CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
+bun run validate:sepolia
+
 bun run print:deployments sepolia --env
 ```
 
 ### Base Sepolia mirror
 
+Upgrade the existing proxy in place. The command uses the proxy address from
+`deployments/baseSepolia/addresses.json`, verifies that the signer owns it, and
+deploys the generation-aware implementation. The upgrade preserves the proxy,
+registrar, and existing entries. The command updates the manifest with the new
+implementation address after checking the upgrade. Preserve the
+`baseSepolia-mirror-generations-v1` Ignition journal for retries.
+
 ```bash
 BASE_SEPOLIA_RPC_URL=https://sepolia.base.org \
 BASE_SEPOLIA_PRIVATE_KEY=0x... \
-bun run deploy:base-sepolia
+bun run upgrade:base-sepolia
 ```
 
-`BASE_SEPOLIA_PRIVATE_KEY` deploys the proxy and owns the initial upgrade/admin role.
-The registrar, the writer identity that records mirrored compliance levels, is set
-in `ignition/parameters/baseSepolia.json`.
-The deploy script validates the deployed proxy, bytecode, owner, registrar, and
-level constants before it exits.
+Use the proxy owner's key for `BASE_SEPOLIA_PRIVATE_KEY`. The validator checks
+the implementation in the manifest, reads the generation getter, and checks the
+registrar listed in `ignition/parameters/baseSepolia.json`. Run it after the
+upgrade finalizes.
+
+```bash
+BASE_SEPOLIA_RPC_URL=https://sepolia.base.org \
+bun run validate:base-sepolia
+```
+
+Both validation commands run without a signing key. If the RPC variables are
+unset, they use the public endpoints shown above.
 
 After deployment, configure Zentity with:
 

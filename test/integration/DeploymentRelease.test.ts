@@ -1,0 +1,118 @@
+import { rejects } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { expect } from "chai";
+import { network } from "hardhat";
+import Confidential from "../../ignition/modules/Confidential.js";
+import MirrorUpgrade from "../../ignition/modules/IdentityRegistryMirrorUpgrade.js";
+import {
+  assertMirrorGenerationRelease,
+  assertRegistryPermitRelease,
+  assertReleaseRuntime,
+  readProxyImplementation,
+} from "../../scripts/release-validation.js";
+
+const connection = await network.create();
+const { ethers, ignition } = connection;
+
+async function deployRecordedProxy(artifactPath: string, initializer: string[]) {
+  const [owner] = await ethers.getSigners();
+  const artifact = JSON.parse(readFileSync(new URL(artifactPath, import.meta.url), "utf8"));
+  const impl = await new ethers.ContractFactory(artifact.abi, artifact.bytecode, owner).deploy();
+  const implementation = await impl.getAddress();
+  const factory = await ethers.getContractFactory("ERC1967Proxy");
+  const proxy = await factory.deploy(
+    implementation,
+    impl.interface.encodeFunctionData("initialize", initializer),
+  );
+  return { proxy: await proxy.getAddress(), implementation };
+}
+
+describe("Consent-bound permit release commands", () => {
+  it("uses a separate Ignition journal for Sepolia and upgrades the existing Base mirror", () => {
+    const { scripts } = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+    );
+    expect(scripts["deploy:sepolia"]).to.include("--deployment-id sepolia-consent-permits-v3");
+    expect(scripts["upgrade:base-sepolia"]).to.include("upgrade-base-mirror.ts");
+  });
+
+  it("rejects the recorded registry and validates a fresh registry and its compliance stack", async () => {
+    const [owner] = await ethers.getSigners();
+    const recorded = await deployRecordedProxy(
+      "../../ignition/deployments/chain-11155111/artifacts/Confidential%23IdentityRegistry_Implementation.json",
+      [owner.address],
+    );
+    const chainId = (await ethers.provider.getNetwork()).chainId;
+    await rejects(
+      assertRegistryPermitRelease(
+        connection,
+        recorded.proxy,
+        recorded.implementation,
+        chainId,
+        await ethers.provider.getBlockNumber(),
+      ),
+      /version 2/,
+    );
+
+    const { identityRegistry, complianceRules, compliantErc20 } = await ignition.deploy(
+      Confidential,
+      { displayUi: false },
+    );
+    const proxy = await identityRegistry.getAddress();
+    const blockTag = await ethers.provider.getBlockNumber();
+    const implementation = await readProxyImplementation(connection, proxy, blockTag);
+    expect(proxy).not.to.equal(recorded.proxy);
+    await assertRegistryPermitRelease(connection, proxy, implementation, chainId, blockTag);
+    await rejects(
+      assertRegistryPermitRelease(connection, proxy, recorded.implementation, chainId, blockTag),
+      /proxy points to/,
+    );
+    const rules = await complianceRules.getAddress();
+    const token = await compliantErc20.getAddress();
+    await assertReleaseRuntime(connection, "ComplianceRules", rules, blockTag, proxy);
+    await assertReleaseRuntime(connection, "CompliantERC20", token, blockTag);
+    expect(await identityRegistry.authorizedPolicies(rules)).to.equal(true);
+    expect(await complianceRules.authorizedCallers(token)).to.equal(true);
+    expect(await compliantErc20.complianceChecker()).to.equal(rules);
+  });
+
+  it("rejects the recorded mirror then upgrades that proxy and keeps its populated entry", async () => {
+    const [owner, registrar, user] = await ethers.getSigners();
+    const { proxy, implementation: recorded } = await deployRecordedProxy(
+      "../../ignition/deployments/chain-84532/artifacts/IdentityRegistryMirror%23IdentityRegistryMirror_Implementation.json",
+      [owner.address, registrar.address],
+    );
+    const mirror = await ethers.getContractAt("IdentityRegistryMirror", proxy);
+    const writer = mirror.connect(registrar);
+    await writer.recordCompliance(user.address, 3);
+    const id = await mirror.currentMirrorAttestationId(user.address);
+    await rejects(
+      assertMirrorGenerationRelease(
+        connection,
+        proxy,
+        recorded,
+        await ethers.provider.getBlockNumber(),
+      ),
+      /currentComplianceGeneration is unavailable/,
+    );
+    const { implementation } = await ignition.deploy(MirrorUpgrade, {
+      parameters: { IdentityRegistryMirrorUpgrade: { proxy } },
+      displayUi: false,
+    });
+    const upgrade = await implementation.getAddress();
+    expect(upgrade).not.to.equal(recorded);
+    await assertMirrorGenerationRelease(
+      connection,
+      proxy,
+      upgrade,
+      await ethers.provider.getBlockNumber(),
+    );
+    expect(await mirror.currentMirrorAttestationId(user.address)).to.equal(id);
+    expect(await mirror.currentLevel(user.address)).to.equal(3);
+    expect(await mirror.currentComplianceGeneration(user.address)).to.equal(1n);
+    await writer.recordCompliance(user.address, 3);
+    await writer.revokeAttestationForGeneration(user.address, 1n);
+    expect(await mirror.currentLevel(user.address)).to.equal(3);
+    expect(await mirror.currentComplianceGeneration(user.address)).to.equal(2n);
+  });
+});

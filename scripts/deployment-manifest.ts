@@ -13,7 +13,9 @@ export const rootDir = join(import.meta.dirname, "..");
 export type DeploymentManifest = {
   network: NetworkName;
   chainId: ChainId;
-  contracts: Partial<Record<ContractName, { address: string; txHash?: string }>>;
+  contracts: Partial<
+    Record<ContractName, { address: string; implementationAddress?: string; txHash?: string }>
+  >;
 };
 
 /** The Ignition future that holds each published address (the proxy, for upgradeable contracts). */
@@ -24,9 +26,16 @@ export const ignitionFutureIds: Record<ContractName, string> = {
   IdentityRegistryMirror: "IdentityRegistryMirror#IdentityRegistryMirror",
 };
 
-/** Ignition's default deployment directory for the network's chain. */
+export const sepoliaReleaseId = "sepolia-consent-permits-v3";
+
+/** The journal that may publish a manifest for this release. */
 export function ignitionDeploymentDir(network: NetworkName): string {
-  return join(rootDir, "ignition", "deployments", `chain-${chainIdByNetwork[network]}`);
+  return join(
+    rootDir,
+    "ignition",
+    "deployments",
+    network === "sepolia" ? sepoliaReleaseId : `chain-${chainIdByNetwork[network]}`,
+  );
 }
 
 export function manifestPath(network: NetworkName): string {

@@ -1,6 +1,6 @@
 /**
  * Writes the published manifest, `deployments/<network>/addresses.json`, from the Ignition
- * deployment recorded for the network's chain in `ignition/deployments/chain-<chainId>`.
+ * deployment recorded in the network's release journal under `ignition/deployments/`.
  *
  * Usage: bun scripts/consolidate-deployments.ts [network...]
  *        Defaults to every network. A network without a recorded Ignition deployment keeps its
@@ -28,9 +28,9 @@ import {
 
 async function consolidateNetwork(network: NetworkName): Promise<void> {
   const deploymentDir = ignitionDeploymentDir(network);
-  if (network === "hardhat" || !existsSync(deploymentDir)) {
+  if (network === "hardhat" || network === "baseSepolia" || !existsSync(deploymentDir)) {
     if (readManifest(network)) {
-      console.log(`  ✓ ${manifestPath(network)} (kept, no Ignition deployment to read)`);
+      console.log(`  ✓ ${manifestPath(network)} (kept)`);
     }
     return;
   }
@@ -40,7 +40,14 @@ async function consolidateNetwork(network: NetworkName): Promise<void> {
   for (const name of contractNames) {
     const deployed = deployment.contracts[ignitionFutureIds[name]];
     if (deployed) {
-      contracts[name] = { address: deployed.address };
+      const implementation = deployment.contracts[`${ignitionFutureIds[name]}_Implementation`];
+      if ((name === "IdentityRegistry" || name === "IdentityRegistryMirror") && !implementation) {
+        throw new Error(`Missing implementation for ${name} in ${deploymentDir}`);
+      }
+      contracts[name] = {
+        address: deployed.address,
+        implementationAddress: implementation?.address,
+      };
     }
   }
 

@@ -523,25 +523,23 @@ describe("IdentityRegistry", () => {
       });
       const { v, r, s } = ethers.Signature.from(signature);
 
-      await registry
-        .connect(viemHolder)
-        .attestWithPermit(
-          {
-            proofSetHash,
-            consentDigest: EMPTY_CONSENT_DIGEST,
-            policyVersion: 2,
-            deadline,
-            v,
-            r,
-            s,
-          },
-          0,
-          ethers.ZeroHash,
-          ethers.ZeroHash,
-          0,
-          0,
-          encryptedAttributes,
-        );
+      await registry.connect(viemHolder).attestWithPermit(
+        {
+          proofSetHash,
+          consentDigest: EMPTY_CONSENT_DIGEST,
+          policyVersion: 2,
+          deadline,
+          v,
+          r,
+          s,
+        },
+        0,
+        ethers.ZeroHash,
+        ethers.ZeroHash,
+        0,
+        0,
+        encryptedAttributes,
+      );
       expect(await registry.getProofSetHash(viemHolder.address)).to.equal(proofSetHash);
       expect(await registry.getPolicyVersion(viemHolder.address)).to.equal(2n);
     });
