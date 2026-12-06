@@ -25,7 +25,9 @@ contract IdentityRegistryMirror is
 
     uint256 public latestMirrorAttestationId;
 
-    uint256[46] private __gap;
+    mapping(address user => uint256 writes) private _complianceWrites;
+
+    uint256[45] private __gap;
 
     modifier onlyRegistrar() {
         if (!registrars[msg.sender]) revert OnlyRegistrar();
@@ -59,6 +61,7 @@ contract IdentityRegistryMirror is
 
         uint256 mirrorAttestationId = currentMirrorAttestationId[user];
         uint8 previousLevel = currentLevel[user];
+        ++_complianceWrites[user];
 
         if (mirrorAttestationId == 0) {
             uint256 nextId = latestMirrorAttestationId + 1;
@@ -75,6 +78,30 @@ contract IdentityRegistryMirror is
 
     /// @inheritdoc IIdentityRegistryMirror
     function revokeAttestation(address user) external onlyRegistrar {
+        _revokeAttestation(user);
+    }
+
+    /// @inheritdoc IIdentityRegistryMirror
+    function currentComplianceGeneration(address user) public view returns (uint256) {
+        // Existing entries in an upgraded proxy start at generation 1.
+        return currentMirrorAttestationId[user] == 0 ? 0 : _complianceWrites[user] + 1;
+    }
+
+    /// @inheritdoc IIdentityRegistryMirror
+    function revokeAttestationForGeneration(
+        address user,
+        uint256 expectedGeneration
+    ) external onlyRegistrar returns (bool) {
+        if (user == address(0)) revert ZeroAddress();
+        if (expectedGeneration == 0 || currentComplianceGeneration(user) != expectedGeneration) {
+            return false;
+        }
+
+        _revokeAttestation(user);
+        return true;
+    }
+
+    function _revokeAttestation(address user) private {
         if (user == address(0)) revert ZeroAddress();
 
         uint256 mirrorAttestationId = currentMirrorAttestationId[user];

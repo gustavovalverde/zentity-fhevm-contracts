@@ -72,6 +72,52 @@ describe("IdentityRegistryMirror", () => {
     );
   });
 
+  it("revokes only the expected generation after a level update", async () => {
+    const { mirror, registrar } = await deployMirrorProxy();
+    const [, , user, other] = await ethers.getSigners();
+    const writer = mirror.connect(registrar);
+
+    await writer.recordCompliance(user.address, 2);
+    const previous = await mirror.currentComplianceGeneration(user.address);
+    await writer.recordCompliance(user.address, 4);
+    const current = await mirror.currentComplianceGeneration(user.address);
+
+    expect(current).to.be.greaterThan(previous);
+    await expect(writer.revokeAttestationForGeneration(user.address, previous)).not.to.emit(
+      mirror,
+      "IdentityRevoked",
+    );
+    expect(await mirror.currentLevel(user.address)).to.equal(4);
+    await expect(
+      mirror.connect(other).revokeAttestationForGeneration(user.address, current),
+    ).to.be.revertedWithCustomError(mirror, "OnlyRegistrar");
+    await expect(writer.revokeAttestationForGeneration(user.address, current))
+      .to.emit(mirror, "IdentityRevoked")
+      .withArgs(user.address)
+      .and.to.emit(mirror, "LevelUpdated")
+      .withArgs(user.address, 4, 0);
+    expect(await mirror.currentComplianceGeneration(user.address)).to.equal(0n);
+    await writer.recordCompliance(user.address, 4);
+    expect(await mirror.currentComplianceGeneration(user.address)).to.be.greaterThan(current);
+  });
+
+  it("advances the generation when a registrar records the same level again", async () => {
+    const { mirror, registrar } = await deployMirrorProxy();
+    const [, , user] = await ethers.getSigners();
+    const writer = mirror.connect(registrar);
+
+    await writer.recordCompliance(user.address, 3);
+    const previous = await mirror.currentComplianceGeneration(user.address);
+    await writer.recordCompliance(user.address, 3);
+
+    expect(await mirror.currentComplianceGeneration(user.address)).to.be.greaterThan(previous);
+    await expect(writer.revokeAttestationForGeneration(user.address, previous)).not.to.emit(
+      mirror,
+      "IdentityRevoked",
+    );
+    expect(await mirror.isAttested(user.address)).to.equal(true);
+  });
+
   it("restricts writes to registrars and owner-managed registrar updates", async () => {
     const { mirror, owner, registrar } = await deployMirrorProxy();
     const [, , user, other] = await ethers.getSigners();

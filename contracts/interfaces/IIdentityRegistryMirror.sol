@@ -44,6 +44,21 @@ interface IIdentityRegistryMirror {
     /// @param user Wallet address whose mirrored compliance should be revoked.
     function revokeAttestation(address user) external;
 
+    /// @notice Revoke mirrored compliance if it still has the expected generation.
+    /// @param user Wallet address whose mirrored compliance should be revoked.
+    /// @param expectedGeneration Generation observed before submitting the revocation.
+    /// @return revoked True when a matching entry was revoked.
+    function revokeAttestationForGeneration(
+        address user,
+        uint256 expectedGeneration
+    ) external returns (bool);
+
+    /// @notice Return the current mirrored compliance generation, or 0 when absent.
+    /// @dev Every successful recordCompliance call advances the generation, even at the same level.
+    /// @param user Wallet address to inspect.
+    /// @return generation Generation to use for a guarded revocation.
+    function currentComplianceGeneration(address user) external view returns (uint256);
+
     /// @notice Return whether a user is attested and meets the requested level.
     /// @param user Wallet address to check.
     /// @param minLevel Minimum compliance level required. Level 0 checks only attestation presence.
