@@ -153,7 +153,7 @@ journal with the release manifest.
 Wait for the deployment transactions to finalize, then run read-only validation
 with the same independently configured owner and registrar addresses. The
 validator checks both roles, the recorded proxy implementation and executable
-runtime, the permit typehash and domain, and the registry, policy, and token
+runtime, the permit typehash and domain, and the expected owner of each contract, and the registry, policy, and token
 wiring, including the exact token minter.
 
 ```bash
@@ -178,7 +178,11 @@ BASE_SEPOLIA_PRIVATE_KEY=0x... bun run upgrade:base-sepolia
 The `baseSepolia-mirror-generations-v1` Ignition journal records the upgrade.
 Consolidation and environment export require the entire upgrade to succeed
 before reporting the proxy and its new implementation. Preserve the journal
-with the release manifest.
+with the release manifest. If an interruption left the upgrade call initialized
+before it requested a network interaction, the same command clears that call
+through Ignition and resumes with the recorded implementation. An incomplete
+call with a recorded interaction requires investigation before any state is
+cleared.
 
 After finality, validate read-only with the same expected addresses. The
 validator checks both roles, the recorded implementation, and the generation

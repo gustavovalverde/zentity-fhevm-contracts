@@ -23,6 +23,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
 
     IComplianceRules public complianceChecker;
     address public minter;
+    mapping(bytes32 mintId => bool processed) public processedMints;
 
     struct EncryptedTokenAmount {
         externalEuint64 amount;
@@ -32,6 +33,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     event Transfer(address indexed from, address indexed to);
     event Approval(address indexed owner, address indexed spender);
     event Mint(address indexed to, uint256 indexed amount);
+    event Minted(bytes32 indexed mintId, address indexed to);
     event MinterUpdated(address indexed minter);
     event ComplianceCheckerUpdated(address indexed newChecker);
 
@@ -40,6 +42,8 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     error TotalSupplyOverflow();
     error UnauthorizedMinter();
     error InvalidMinter();
+    error InvalidMintId();
+    error MintAlreadyProcessed(bytes32 mintId);
 
     constructor(
         string memory tokenName,
@@ -72,11 +76,14 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
         emit MinterUpdated(newMinter);
     }
 
-    function mint(address to, uint256 amount) external {
+    function mint(bytes32 mintId, address to, uint256 amount) external {
         if (msg.sender != minter) revert UnauthorizedMinter();
+        if (mintId == bytes32(0)) revert InvalidMintId();
+        if (processedMints[mintId]) revert MintAlreadyProcessed(mintId);
         if (amount > type(uint64).max) revert TotalSupplyOverflow();
         if (totalSupply + amount > type(uint64).max) revert TotalSupplyOverflow();
 
+        processedMints[mintId] = true;
         euint64 mintAmount = FHE.asEuint64(uint64(amount));
         balances[to] = FHE.add(balances[to], mintAmount);
         FHE.allowThis(balances[to]);
@@ -84,6 +91,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
 
         totalSupply += amount;
         emit Mint(to, amount);
+        emit Minted(mintId, to);
     }
 
     // ============ Token Functions ============
@@ -166,17 +174,19 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
             canTransfer = FHE.le(amount, balances[from]);
         }
 
-        euint64 actualAmount = FHE.select(canTransfer, amount, FHE.asEuint64(0));
-        euint64 newFromBalance = FHE.sub(balances[from], actualAmount);
-        euint64 newToBalance = FHE.add(balances[to], actualAmount);
+        if (from != to) {
+            euint64 actualAmount = FHE.select(canTransfer, amount, FHE.asEuint64(0));
+            euint64 newFromBalance = FHE.sub(balances[from], actualAmount);
+            euint64 newToBalance = FHE.add(balances[to], actualAmount);
 
-        balances[from] = newFromBalance;
-        balances[to] = newToBalance;
+            balances[from] = newFromBalance;
+            balances[to] = newToBalance;
 
-        FHE.allowThis(newFromBalance);
-        FHE.allowThis(newToBalance);
-        FHE.allow(newFromBalance, from);
-        FHE.allow(newToBalance, to);
+            FHE.allowThis(newFromBalance);
+            FHE.allowThis(newToBalance);
+            FHE.allow(newFromBalance, from);
+            FHE.allow(newToBalance, to);
+        }
 
         emit Transfer(from, to);
         return true;

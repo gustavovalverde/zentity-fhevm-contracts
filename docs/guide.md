@@ -45,85 +45,16 @@ addresses to `deployments/localhost/addresses.json`. Both stay out of Git.
 `deployments/hardhat/addresses.json`, the published local manifest, holds the
 addresses a fresh node gets from `bun run deploy:local`.
 
-## Sepolia deploy
+## Testnet releases
 
-Required env values (put secrets in `.env.local`):
+Follow the [README release commands](../README.md#deploy) for Sepolia deployment
+and the Base Sepolia mirror upgrade. The README lists the required owner and
+registrar addresses and the commands for read-only validation and printing the
+release addresses.
 
-```
-CONFIDENTIAL_CHAIN_RPC_URL=...
-CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x...
-```
-
-Deploy:
-
-```bash
-bun run deploy:sepolia
-```
-
-Print addresses:
-
-```bash
-bun run print:deployments sepolia --env
-```
-
-Ignition records the deployment in `ignition/deployments/chain-11155111`; commit
-it. `deploy:sepolia` then writes the published manifest,
-`deployments/sepolia/addresses.json`. It does not validate the deployment, so run
-`bun run validate:sepolia` afterwards.
-
-## Base Sepolia mirror deploy
-
-The Base mirror is the public, plaintext read layer for x402 and other
-resource-server reads. It stores only the active attestation marker and
-compliance level.
-
+The Base mirror is the public read layer for x402 and other resource servers.
 For the rationale and privacy boundary, see
 [Production Attestation Architecture](production-attestation-architecture.md#public-read-mirrors).
-
-Required env values:
-
-```
-BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
-BASE_SEPOLIA_PRIVATE_KEY=0x...
-```
-
-`BASE_SEPOLIA_PRIVATE_KEY` deploys the proxy and owns the initial upgrade/admin
-role. The registrar, the writer identity that records mirrored compliance
-levels, is the `registrar` parameter in `ignition/parameters/baseSepolia.json`.
-Validation reads the expected registrar from the same file.
-
-Deploy:
-
-```bash
-bun run deploy:base-sepolia
-```
-
-The Base deploy command validates the deployed mirror bytecode, owner, registrar,
-and level constants before it exits. To rerun read-only validation:
-
-```bash
-bun run validate:base-sepolia
-```
-
-Print the address:
-
-```bash
-bun run print:deployments baseSepolia --env
-```
-
-Ignition records the deployment in `ignition/deployments/chain-84532`; commit it
-with the manifest that `deploy:base-sepolia` writes,
-`deployments/baseSepolia/addresses.json`.
-
-Configure the web app with the printed mirror address as
-`BASE_SEPOLIA_IDENTITY_REGISTRY_MIRROR`.
-
-The committed Base Sepolia manifest is exported as
-`@zentity/contracts/deployments/baseSepolia`.
-App code should prefer that package manifest and use
-`BASE_SEPOLIA_IDENTITY_REGISTRY_MIRROR` only for alternate deployments.
-`BASE_SEPOLIA_REGISTRAR_PRIVATE_KEY` must correspond to the registrar address
-configured during deployment.
 
 ## Testing
 

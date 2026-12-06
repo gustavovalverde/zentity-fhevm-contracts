@@ -145,8 +145,39 @@ describe("Full Integration Flow", () => {
   });
 
   it("should mint tokens to Alice", async () => {
-    await (await token.connect(registrar).mint(alice.address, 5n * TOKEN)).wait();
+    await (
+      await token.connect(registrar).mint(ethers.id("Alice mint"), alice.address, 5n * TOKEN)
+    ).wait();
     expect(await token.totalSupply()).to.equal(5n * TOKEN);
+  });
+
+  it("preserves a compliant holder's decrypted balance on self-transfer", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    const before = await balanceOf(alice);
+    const supply = await token.totalSupply();
+    await transfer(alice, alice, 1n * TOKEN);
+    expect(await balanceOf(alice)).to.equal(before);
+    expect(await token.totalSupply()).to.equal(supply);
+  });
+
+  it("preserves the decrypted balance when a spender transfers back to the owner", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    const before = await balanceOf(alice);
+    const approval = await encryptTokenAmount(encryptor, {
+      contractAddress: tokenAddress,
+      userAddress: alice.address,
+      amount: TOKEN,
+    });
+    await token.connect(alice).approveConfidential(bob.address, approval);
+    const amount = await encryptTokenAmount(encryptor, {
+      contractAddress: tokenAddress,
+      userAddress: bob.address,
+      amount: TOKEN,
+    });
+    await expect(token.connect(bob).transferFromConfidential(alice.address, alice.address, amount))
+      .to.emit(token, "Transfer")
+      .withArgs(alice.address, alice.address);
+    expect(await balanceOf(alice)).to.equal(before);
   });
 
   it("should allow compliant transfer from Alice to Bob", async () => {
@@ -192,5 +223,13 @@ describe("Full Integration Flow", () => {
       expect(await balanceOf(alice)).to.equal(2n * TOKEN);
       expect(await balanceOf(bob)).to.equal(3n * TOKEN);
     }
+  });
+  it("preserves a blacklisted holder's decrypted balance on self-transfer", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    await token.connect(registrar).mint(ethers.id("Carol mint"), carol.address, TOKEN);
+    const before = await balanceOf(carol);
+    await transfer(carol, carol, 1n * TOKEN);
+    expect(before).to.equal(TOKEN);
+    expect(await balanceOf(carol)).to.equal(before);
   });
 });

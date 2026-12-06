@@ -108,6 +108,13 @@ async function readDeploymentRecords(
   return deployments;
 }
 
+async function assertConfidentialOwner(name: ContractName, owner: string) {
+  const expected = sepoliaRoles?.owner ?? (await getDeployerAddress());
+  if (ethers.getAddress(owner) !== expected) {
+    throw new Error(`${name} owner is ${owner}, expected ${expected}`);
+  }
+}
+
 async function validateIdentityRegistryDeployment(
   deployments: DeploymentRecords,
   network: NetworkName,
@@ -126,11 +133,8 @@ async function validateIdentityRegistryDeployment(
   );
   const registry = await ethers.getContractAt("IdentityRegistry", registryDeployment.address);
   const owner = await registry.owner(read);
-  const expectedOwner = sepoliaRoles?.owner ?? (await getDeployerAddress());
-  if (ethers.getAddress(owner) !== expectedOwner) {
-    throw new Error(`IdentityRegistry owner is ${owner}, expected ${expectedOwner}`);
-  }
-  const registrar = sepoliaRoles?.registrar ?? expectedOwner;
+  await assertConfidentialOwner("IdentityRegistry", owner);
+  const registrar = sepoliaRoles?.registrar ?? owner;
   if (!(await registry.registrars(registrar, read))) {
     throw new Error(`IdentityRegistry registrar is not authorized: ${registrar}`);
   }
@@ -149,6 +153,7 @@ async function validateComplianceRulesDeployment(deployments: DeploymentRecords)
   const registryDeployment = requireDeploymentRecord(deployments, "IdentityRegistry");
   const rules = await ethers.getContractAt("ComplianceRules", rulesDeployment.address);
 
+  await assertConfidentialOwner("ComplianceRules", await rules.owner(read));
   const registryAddress = await rules.identityRegistry(read);
   if (registryAddress !== ethers.getAddress(registryDeployment.address)) {
     throw new Error(
@@ -189,12 +194,20 @@ async function validateCompliantErc20Deployment(deployments: DeploymentRecords):
   const token = await ethers.getContractAt("CompliantERC20", tokenDeployment.address);
 
   await assertReleaseRuntime(connection, "CompliantERC20", tokenDeployment.address, blockTag);
-  const [tokenName, tokenSymbol, complianceChecker, minter] = await Promise.all([
-    token.name(read),
-    token.symbol(read),
-    token.complianceChecker(read),
-    token.minter(read),
-  ]);
+  const [tokenName, tokenSymbol, complianceChecker, minter, owner, zeroProcessed] =
+    await Promise.all([
+      token.name(read),
+      token.symbol(read),
+      token.complianceChecker(read),
+      token.minter(read),
+      token.owner(read),
+      token.processedMints(ethers.ZeroHash, read),
+    ]);
+
+  await assertConfidentialOwner("CompliantERC20", owner);
+  if (zeroProcessed) {
+    throw new Error("CompliantERC20 processed the reserved zero mint ID");
+  }
 
   const expectedMinter = sepoliaRoles?.registrar ?? (await getDeployerAddress());
   if (ethers.getAddress(minter) !== expectedMinter) {

@@ -18,3 +18,5 @@ Registrars must encrypt the two attributes themselves, for the registry and the 
 Deploy a new `IdentityRegistry` proxy rather than upgrading an existing one. A proxy upgraded in place keeps domain version `"2"` and rejects the new permits. Identities attested on earlier deployments must be attested again.
 
 `CompliantERC20` takes an explicit initial minter address. The owner administers the minter role, and only the configured minter can mint. Sepolia deployment configures the app registrar as the token minter.
+
+Token transfers to the sending account preserve its balance. Token minting requires a nonzero `bytes32 mintId`. Each ID can be processed once, and `Minted(mintId, to)` identifies the successful operation.

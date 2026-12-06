@@ -36,7 +36,23 @@ export const compliantErc20Abi = [
   },
   {
     "inputs": [],
+    "name": "InvalidMintId",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidMinter",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "MintAlreadyProcessed",
     "type": "error"
   },
   {
@@ -146,6 +162,25 @@ export const compliantErc20Abi = [
       }
     ],
     "name": "Mint",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "to",
+        "type": "address"
+      }
+    ],
+    "name": "Minted",
     "type": "event"
   },
   {
@@ -359,6 +394,11 @@ export const compliantErc20Abi = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
         "internalType": "address",
         "name": "to",
         "type": "address"
@@ -421,6 +461,25 @@ export const compliantErc20Abi = [
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "processedMints",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "processed",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",

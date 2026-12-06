@@ -3,6 +3,7 @@ import IdentityRegistryMirrorUpgrade from "../ignition/modules/IdentityRegistryM
 import { deploymentManifestFromJournal } from "./deployment-journal.js";
 import { mirrorUpgradeDeploymentId, readManifest, writeManifest } from "./deployment-manifest.js";
 import { expectedBaseSepoliaRoles } from "./deployment-roles.js";
+import { recoverUnsubmittedMirrorUpgrade } from "./recover-mirror-upgrade.js";
 import { assertMirrorGenerationRelease } from "./release-validation.js";
 
 const connection = await hre.network.create();
@@ -34,8 +35,15 @@ if (expected && !(await mirror.registrars(expected.registrar))) {
   throw new Error(`Mirror proxy registrar is not authorized: ${expected.registrar}`);
 }
 
+const deploymentId = mirrorUpgradeDeploymentId(network);
+await recoverUnsubmittedMirrorUpgrade(
+  deploymentId,
+  manifest.chainId,
+  record.address,
+  signer.address,
+);
 await ignition.deploy(IdentityRegistryMirrorUpgrade, {
-  deploymentId: mirrorUpgradeDeploymentId(network),
+  deploymentId,
   parameters: { IdentityRegistryMirrorUpgrade: { proxy: record.address } },
   displayUi: true,
 });

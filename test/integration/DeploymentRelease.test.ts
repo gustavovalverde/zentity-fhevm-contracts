@@ -108,13 +108,17 @@ describe("Consent-bound permit release commands", () => {
       displayUi: false,
     });
     const token = await ethers.getContractAt("CompliantERC20", await compliantErc20.getAddress());
-    await expect(token.connect(registrar).mint(user.address, 1n))
-      .to.emit(token, "Mint")
-      .withArgs(user.address, 1n);
-    await expect(token.connect(owner).mint(user.address, 1n)).to.be.revertedWithCustomError(
-      token,
-      "UnauthorizedMinter",
-    );
+    const mintId = ethers.id("first mint");
+    await expect(token.connect(registrar).mint(mintId, user.address, 1n))
+      .to.emit(token, "Minted")
+      .withArgs(mintId, user.address);
+    expect(await token.processedMints(mintId)).to.equal(true);
+    await expect(token.connect(registrar).mint(mintId, user.address, 1n))
+      .to.be.revertedWithCustomError(token, "MintAlreadyProcessed")
+      .withArgs(mintId);
+    await expect(
+      token.connect(owner).mint(ethers.id("owner mint"), user.address, 1n),
+    ).to.be.revertedWithCustomError(token, "UnauthorizedMinter");
     expect(await token.minter()).to.equal(registrar.address);
     expect(await token.owner()).to.equal(owner.address);
     expect(await token.totalSupply()).to.equal(1n);
@@ -123,7 +127,15 @@ describe("Consent-bound permit release commands", () => {
       "OwnableUnauthorizedAccount",
     );
     await token.connect(owner).setMinter(owner.address);
-    await expect(token.connect(owner).mint(user.address, 1n)).to.emit(token, "Mint");
+    await expect(token.connect(owner).mint(ethers.id("owner mint"), user.address, 1n)).to.emit(
+      token,
+      "Minted",
+    );
+    await expect(token.connect(owner).mint(mintId, user.address, 1n)).to.be.revertedWithCustomError(
+      token,
+      "MintAlreadyProcessed",
+    );
+    expect(await token.totalSupply()).to.equal(2n);
   });
 
   it("rejects the recorded mirror then upgrades that proxy and keeps its populated entry", async () => {
