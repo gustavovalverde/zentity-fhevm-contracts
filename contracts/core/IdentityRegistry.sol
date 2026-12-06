@@ -270,6 +270,16 @@ contract IdentityRegistry is
         _revokeIdentity(user);
     }
 
+    /// @inheritdoc IIdentityRegistry
+    function revokeIdentityForAttestation(
+        address user,
+        uint256 expectedAttestationId
+    ) external onlyRegistrar returns (bool revoked) {
+        if (expectedAttestationId == 0 || currentAttestationId[user] != expectedAttestationId) return false;
+        _revokeIdentity(user);
+        return true;
+    }
+
     function _revokeIdentity(address user) internal {
         if (currentAttestationId[user] == 0) revert NotAttested();
 

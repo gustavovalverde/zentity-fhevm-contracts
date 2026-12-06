@@ -117,6 +117,12 @@ interface IIdentityRegistry {
     /// @param user Address of the user to revoke
     function revokeIdentityFor(address user) external;
 
+    /// @notice Revoke only the specified current attestation (registrar-only)
+    /// @param user Address of the user to revoke
+    /// @param expectedAttestationId Nonzero ID of the attestation to revoke
+    /// @return revoked Whether the attestation was current and revoked
+    function revokeIdentityForAttestation(address user, uint256 expectedAttestationId) external returns (bool revoked);
+
     // ============ Per-Attribute Access Grants ============
 
     /// @notice Grant FHE access to specific attributes for a stated purpose

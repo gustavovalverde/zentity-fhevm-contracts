@@ -1061,6 +1061,30 @@ export const identityRegistryAbi = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "expectedAttestationId",
+        "type": "uint256"
+      }
+    ],
+    "name": "revokeIdentityForAttestation",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "revoked",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "policy",
         "type": "address"
       },

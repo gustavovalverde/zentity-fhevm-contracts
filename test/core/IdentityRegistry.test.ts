@@ -730,6 +730,41 @@ describe("IdentityRegistry", () => {
       expect(await registry.isAttested(user2.address)).to.be.false;
     });
 
+    it("guards registrar revocation against replacement and duplicate delivery", async () => {
+      const user = others[9];
+      const guardedRegistry = registry.connect(registrar);
+      await attestUser(user, 2, false);
+      const oldId = await registry.currentAttestationId(user.address);
+      await attestUser(user, 3, false);
+      const currentId = await registry.currentAttestationId(user.address);
+      const nonce = await registry.nonces(user.address);
+      const revision = await registry.revisions(user.address);
+
+      await expect(
+        registry.connect(user).revokeIdentityForAttestation(user.address, currentId),
+      ).to.be.revertedWithCustomError(registry, "OnlyRegistrar");
+      expect(await guardedRegistry.revokeIdentityForAttestation.staticCall(user.address, 0n)).to.be
+        .false;
+      expect(await guardedRegistry.revokeIdentityForAttestation.staticCall(user.address, oldId)).to
+        .be.false;
+      await expect(guardedRegistry.revokeIdentityForAttestation(user.address, oldId)).not.to.emit(
+        registry,
+        "IdentityRevoked",
+      );
+      expect(await registry.currentAttestationId(user.address)).to.equal(currentId);
+      expect(await registry.nonces(user.address)).to.equal(nonce);
+      expect(await registry.revisions(user.address)).to.equal(revision);
+
+      expect(await guardedRegistry.revokeIdentityForAttestation.staticCall(user.address, currentId))
+        .to.be.true;
+      await expect(guardedRegistry.revokeIdentityForAttestation(user.address, currentId))
+        .to.emit(registry, "IdentityRevoked")
+        .withArgs(user.address);
+      expect(await registry.currentAttestationId(user.address)).to.equal(0n);
+      expect(await guardedRegistry.revokeIdentityForAttestation.staticCall(user.address, currentId))
+        .to.be.false;
+    });
+
     it("should close every read and predicate after revocation", async () => {
       await expect(
         registry.connect(user2).getComplianceLevel(user2.address),
