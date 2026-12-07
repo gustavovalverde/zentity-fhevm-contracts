@@ -19,6 +19,7 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
 
     struct CachedCompliance {
         ebool result;
+        uint256 attestationId;
         uint256 attestationRevision;
         uint256 policyRevision;
     }
@@ -91,11 +92,17 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
         CachedCompliance storage cached = complianceResults[user];
         return FHE.isInitialized(cached.result)
             && cached.policyRevision == policyRevision
+            && cached.attestationId == identityRegistry.currentAttestationId(user)
             && cached.attestationRevision == identityRegistry.revisions(user);
     }
 
     function _storeResult(address user, ebool result) internal returns (ebool) {
-        complianceResults[user] = CachedCompliance(result, identityRegistry.revisions(user), policyRevision);
+        complianceResults[user] = CachedCompliance(
+            result,
+            identityRegistry.currentAttestationId(user),
+            identityRegistry.revisions(user),
+            policyRevision
+        );
         FHE.allowThis(result);
         FHE.allow(result, msg.sender);
         emit ComplianceChecked(user);

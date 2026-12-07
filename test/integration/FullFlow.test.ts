@@ -147,6 +147,15 @@ describe("Full Integration Flow", () => {
     await releaseAccounts?.();
   });
 
+  it("invalidates a cached denial on first attestation", async () => {
+    const rules = await ethers.getContractAt("ComplianceRules", complianceAddress, owner);
+    await rules.checkCompliance(owner.address);
+    expect(await rules.hasComplianceResult(owner.address)).to.equal(true);
+    await attestUser(owner, 3, false);
+    expect(await rules.hasComplianceResult(owner.address)).to.equal(false);
+    expect(await rules.getComplianceResult(owner.address)).to.equal(ethers.ZeroHash);
+  });
+
   it("should attest Alice, Bob, and a blacklisted Carol via permits", async () => {
     await attestUser(alice, 3, false);
     await attestUser(bob, 2, false);
@@ -299,8 +308,11 @@ describe("Full Integration Flow", () => {
     await registry.connect(alice).revokeIdentity();
     expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
     expect(await reader.getComplianceResult(alice.address)).to.equal(ethers.ZeroHash);
+    await reader.checkCompliance(alice.address);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(true);
     await attestUser(alice, 3, false);
     expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
+    expect(await reader.getComplianceResult(alice.address)).to.equal(ethers.ZeroHash);
   });
 
   it("rejects a zero mint recipient without consuming the mint ID", async () => {

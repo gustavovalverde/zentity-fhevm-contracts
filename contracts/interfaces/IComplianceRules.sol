@@ -19,7 +19,7 @@ interface IComplianceRules {
     /// @notice Get the current cached result, or the zero handle if no current result exists
     function getComplianceResult(address user) external view returns (ebool);
 
-    /// @notice Whether the cache matches the current attestation revision and minimum-level policy
+    /// @notice Whether the cache matches the current attestation ID, revision, and minimum-level policy
     function hasComplianceResult(address user) external view returns (bool);
 
     function minComplianceLevel() external view returns (uint8);
