@@ -88,6 +88,33 @@ describe("Full Integration Flow", () => {
     await tx.wait();
   }
 
+  async function delegatedTransfer(
+    from: HardhatEthersSigner,
+    to: HardhatEthersSigner,
+    requested: bigint,
+    approved: bigint,
+  ) {
+    const approval = await encryptTokenAmount(encryptor, {
+      contractAddress: tokenAddress,
+      userAddress: from.address,
+      amount: approved,
+    });
+    await token.connect(from).approveConfidential(bob.address, approval);
+    const amount = await encryptTokenAmount(encryptor, {
+      contractAddress: tokenAddress,
+      userAddress: bob.address,
+      amount: requested,
+    });
+    await expect(token.connect(bob).transferFromConfidential(from.address, to.address, amount))
+      .to.emit(token, "Transfer")
+      .withArgs(from.address, to.address);
+    return fhevm.helpers.decryptUint64({
+      euint64: (await token.allowance(from.address, bob.address)) as Handle,
+      contractAddress: tokenAddress,
+      userAddress: bob.address,
+    });
+  }
+
   async function transfer(from: HardhatEthersSigner, to: HardhatEthersSigner, amount: bigint) {
     const encryptedAmount = await encryptTokenAmount(encryptor, {
       contractAddress: tokenAddress,
@@ -231,5 +258,56 @@ describe("Full Integration Flow", () => {
     await transfer(carol, carol, 1n * TOKEN);
     expect(before).to.equal(TOKEN);
     expect(await balanceOf(carol)).to.equal(before);
+  });
+  it("preserves allowance when the sender has insufficient balance", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    expect(await delegatedTransfer(alice, bob, 3n * TOKEN, 4n * TOKEN)).to.equal(4n * TOKEN);
+  });
+
+  it("preserves allowance when the sender is blacklisted", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    expect(await delegatedTransfer(carol, bob, TOKEN, TOKEN)).to.equal(TOKEN);
+  });
+
+  it("preserves allowance when the recipient is blacklisted", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    expect(await delegatedTransfer(alice, carol, TOKEN, 2n * TOKEN)).to.equal(2n * TOKEN);
+  });
+
+  it("spends exactly the tokens moved by a successful delegated transfer", async function () {
+    if (!fhevm.isDevelopment) this.skip();
+    const previousSender = await balanceOf(alice);
+    const previousRecipient = await balanceOf(bob);
+    expect(await delegatedTransfer(alice, bob, TOKEN, 2n * TOKEN)).to.equal(TOKEN);
+    expect(await balanceOf(alice)).to.equal(previousSender - TOKEN);
+    expect(await balanceOf(bob)).to.equal(previousRecipient + TOKEN);
+  });
+
+  it("invalidates cached compliance when policy or attestation revision changes", async () => {
+    const rules = await ethers.getContractAt("ComplianceRules", complianceAddress);
+    const reader = rules.connect(alice);
+    await reader.checkCompliance(alice.address);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(true);
+    expect(await reader.getComplianceResult(alice.address)).not.to.equal(ethers.ZeroHash);
+    await rules.connect(owner).setMinComplianceLevel(4);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
+    expect(await reader.getComplianceResult(alice.address)).to.equal(ethers.ZeroHash);
+    await rules.connect(owner).setMinComplianceLevel(1);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
+    await reader.checkCompliance(alice.address);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(true);
+    await registry.connect(alice).revokeIdentity();
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
+    expect(await reader.getComplianceResult(alice.address)).to.equal(ethers.ZeroHash);
+    await attestUser(alice, 3, false);
+    expect(await reader.hasComplianceResult(alice.address)).to.equal(false);
+  });
+
+  it("rejects a zero mint recipient without consuming the mint ID", async () => {
+    const mintId = ethers.id("zero recipient");
+    await expect(
+      token.connect(registrar).mint(mintId, ethers.ZeroAddress, 1n),
+    ).to.be.revertedWithCustomError(token, "InvalidMintRecipient");
+    expect(await token.processedMints(mintId)).to.equal(ethers.ZeroHash);
   });
 });

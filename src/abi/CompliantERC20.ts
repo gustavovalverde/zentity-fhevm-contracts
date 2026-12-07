@@ -41,6 +41,11 @@ export const compliantErc20Abi = [
   },
   {
     "inputs": [],
+    "name": "InvalidMintRecipient",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidMinter",
     "type": "error"
   },
@@ -178,6 +183,12 @@ export const compliantErc20Abi = [
         "internalType": "address",
         "name": "to",
         "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
       }
     ],
     "name": "Minted",
@@ -477,9 +488,9 @@ export const compliantErc20Abi = [
     "name": "processedMints",
     "outputs": [
       {
-        "internalType": "bool",
-        "name": "processed",
-        "type": "bool"
+        "internalType": "bytes32",
+        "name": "payloadCommitment",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",

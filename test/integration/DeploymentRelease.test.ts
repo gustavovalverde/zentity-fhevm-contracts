@@ -111,8 +111,12 @@ describe("Consent-bound permit release commands", () => {
     const mintId = ethers.id("first mint");
     await expect(token.connect(registrar).mint(mintId, user.address, 1n))
       .to.emit(token, "Minted")
-      .withArgs(mintId, user.address);
-    expect(await token.processedMints(mintId)).to.equal(true);
+      .withArgs(mintId, user.address, 1n);
+    expect(await token.processedMints(mintId)).to.equal(
+      ethers.keccak256(
+        ethers.AbiCoder.defaultAbiCoder().encode(["address", "uint256"], [user.address, 1n]),
+      ),
+    );
     await expect(token.connect(registrar).mint(mintId, user.address, 1n))
       .to.be.revertedWithCustomError(token, "MintAlreadyProcessed")
       .withArgs(mintId);

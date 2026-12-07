@@ -67,20 +67,22 @@ The same typed ABIs are available from `@zentity/contracts/abi`. The raw JSON AB
 `IdentityRegistry` stores two encrypted attributes for each wallet: the compliance level and the blacklist flag. A registrar authorizes each attestation, and the user's wallet submits it:
 
 1. The registrar encrypts both attributes with the Zama SDK, for the registry address and the user's wallet, under one input proof.
-2. The registrar signs an EIP-712 `AttestPermit` over the resulting ciphertext handles. The permit carries no attribute value, so neither the signature nor the transaction reveals one.
-3. The user's wallet calls `attestWithPermit` with the permit and the encrypted attributes.
+2. The wallet signs its consent. The registrar signs an EIP-712 `AttestPermit` over the ciphertext handles and the digest of the exact consent arguments. The permit carries no attribute value.
+3. The user's wallet calls `attestWithPermit` with the permit, the signed consent arguments, and the same encrypted attributes.
 
-The contract accepts the permit only together with the exact ciphertexts it was signed for. The registrar signs with the package helpers:
+The registrar signs with the package helpers. Here, `consent` contains the wallet signature components, attribute mask, and consent deadline. The registrar's encryption supplies the two handles and their shared input proof.
 
 ```ts
 import {
   ATTEST_PERMIT_TYPES,
+  type AttestPermitData,
+  getAttestConsentDigest,
   getAttestPermitDomain,
   getAttestPermitMessage,
 } from "@zentity/contracts";
+import { parseSignature } from "viem";
 
-// encryptedAttributes is { complianceLevel, isBlacklisted, inputProof }:
-// the euint8 and ebool handles and the proof that the registrar's encryption returned.
+const consentDigest = getAttestConsentDigest(consent);
 const signature = await registrarAccount.signTypedData({
   domain: getAttestPermitDomain(chainId, registryAddress),
   types: ATTEST_PERMIT_TYPES,
@@ -89,14 +91,25 @@ const signature = await registrarAccount.signTypedData({
     user,
     encryptedAttributes,
     proofSetHash,
+    consentDigest,
     policyVersion,
     nonce, // registry.read.nonces([user])
-    deadline,
+    deadline: BigInt(deadline),
   }),
 });
+const { r, s, v, yParity } = parseSignature(signature);
+const permit = {
+  proofSetHash,
+  consentDigest,
+  policyVersion,
+  deadline,
+  v: Number(v ?? (yParity === 0 ? 27n : 28n)),
+  r,
+  s,
+} satisfies AttestPermitData;
 ```
 
-The user then submits `{ proofSetHash, policyVersion, deadline, v, r, s }`, with `v`, `r`, and `s` taken from the signature, and the same `encryptedAttributes`.
+Submit the permit together with the original consent arguments and `encryptedAttributes`. When encoding the call with viem, pass the permit and consent deadlines as `bigint`.
 
 ## Networks
 

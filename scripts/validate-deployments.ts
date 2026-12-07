@@ -205,7 +205,7 @@ async function validateCompliantErc20Deployment(deployments: DeploymentRecords):
     ]);
 
   await assertConfidentialOwner("CompliantERC20", owner);
-  if (zeroProcessed) {
+  if (zeroProcessed !== ethers.ZeroHash) {
     throw new Error("CompliantERC20 processed the reserved zero mint ID");
   }
 

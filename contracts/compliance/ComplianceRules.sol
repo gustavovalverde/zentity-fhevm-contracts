@@ -17,7 +17,14 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
 
     uint8 public minComplianceLevel;
 
-    mapping(address user => ebool result) private complianceResults;
+    struct CachedCompliance {
+        ebool result;
+        uint256 attestationRevision;
+        uint256 policyRevision;
+    }
+
+    uint256 private policyRevision;
+    mapping(address user => CachedCompliance result) private complianceResults;
     mapping(address caller => bool authorized) public authorizedCallers;
 
     modifier onlyAuthorizedOrSelf(address user) {
@@ -39,7 +46,10 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
     // ============ Admin ============
 
     function setMinComplianceLevel(uint8 newLevel) external onlyOwner {
-        minComplianceLevel = newLevel;
+        if (newLevel != minComplianceLevel) {
+            minComplianceLevel = newLevel;
+            policyRevision++;
+        }
         emit MinComplianceLevelUpdated(newLevel);
     }
 
@@ -64,20 +74,28 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
 
     /// @inheritdoc IComplianceRules
     function getComplianceResult(address user) external view returns (ebool) {
-        ebool result = complianceResults[user];
+        if (!_hasCurrentResult(user)) return ebool.wrap(bytes32(0));
+        ebool result = complianceResults[user].result;
         if (!FHE.isSenderAllowed(result)) revert AccessProhibited();
         return result;
     }
 
     /// @inheritdoc IComplianceRules
     function hasComplianceResult(address user) external view returns (bool) {
-        return FHE.isInitialized(complianceResults[user]);
+        return _hasCurrentResult(user);
     }
 
     // ============ Internal ============
 
+    function _hasCurrentResult(address user) private view returns (bool) {
+        CachedCompliance storage cached = complianceResults[user];
+        return FHE.isInitialized(cached.result)
+            && cached.policyRevision == policyRevision
+            && cached.attestationRevision == identityRegistry.revisions(user);
+    }
+
     function _storeResult(address user, ebool result) internal returns (ebool) {
-        complianceResults[user] = result;
+        complianceResults[user] = CachedCompliance(result, identityRegistry.revisions(user), policyRevision);
         FHE.allowThis(result);
         FHE.allow(result, msg.sender);
         emit ComplianceChecked(user);

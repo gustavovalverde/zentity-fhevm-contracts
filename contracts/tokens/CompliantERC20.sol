@@ -23,7 +23,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
 
     IComplianceRules public complianceChecker;
     address public minter;
-    mapping(bytes32 mintId => bool processed) public processedMints;
+    mapping(bytes32 mintId => bytes32 payloadCommitment) public processedMints;
 
     struct EncryptedTokenAmount {
         externalEuint64 amount;
@@ -33,7 +33,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     event Transfer(address indexed from, address indexed to);
     event Approval(address indexed owner, address indexed spender);
     event Mint(address indexed to, uint256 indexed amount);
-    event Minted(bytes32 indexed mintId, address indexed to);
+    event Minted(bytes32 indexed mintId, address indexed to, uint256 amount);
     event MinterUpdated(address indexed minter);
     event ComplianceCheckerUpdated(address indexed newChecker);
 
@@ -43,6 +43,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     error UnauthorizedMinter();
     error InvalidMinter();
     error InvalidMintId();
+    error InvalidMintRecipient();
     error MintAlreadyProcessed(bytes32 mintId);
 
     constructor(
@@ -79,11 +80,12 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     function mint(bytes32 mintId, address to, uint256 amount) external {
         if (msg.sender != minter) revert UnauthorizedMinter();
         if (mintId == bytes32(0)) revert InvalidMintId();
-        if (processedMints[mintId]) revert MintAlreadyProcessed(mintId);
+        if (to == address(0)) revert InvalidMintRecipient();
+        if (processedMints[mintId] != bytes32(0)) revert MintAlreadyProcessed(mintId);
         if (amount > type(uint64).max) revert TotalSupplyOverflow();
         if (totalSupply + amount > type(uint64).max) revert TotalSupplyOverflow();
 
-        processedMints[mintId] = true;
+        processedMints[mintId] = keccak256(abi.encode(to, amount));
         euint64 mintAmount = FHE.asEuint64(uint64(amount));
         balances[to] = FHE.add(balances[to], mintAmount);
         FHE.allowThis(balances[to]);
@@ -91,7 +93,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
 
         totalSupply += amount;
         emit Mint(to, amount);
-        emit Minted(mintId, to);
+        emit Minted(mintId, to, amount);
     }
 
     // ============ Token Functions ============
@@ -101,12 +103,12 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
         EncryptedTokenAmount calldata encryptedAmount
     ) external returns (bool) {
         euint64 amount = FHE.fromExternal(encryptedAmount.amount, encryptedAmount.inputProof);
-        return _transfer(msg.sender, to, amount);
+        return _transfer(msg.sender, to, amount, false);
     }
 
     function transfer(address to, euint64 amount) external returns (bool) {
         if (!FHE.isSenderAllowed(amount)) revert UnauthorizedCiphertext();
-        return _transfer(msg.sender, to, amount);
+        return _transfer(msg.sender, to, amount, false);
     }
 
     function approveConfidential(
@@ -129,19 +131,7 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     ) external returns (bool) {
         euint64 amount = FHE.fromExternal(encryptedAmount.amount, encryptedAmount.inputProof);
 
-        ebool hasAllowance = FHE.le(amount, allowances[from][msg.sender]);
-        euint64 newAllowance = FHE.select(
-            hasAllowance,
-            FHE.sub(allowances[from][msg.sender], amount),
-            allowances[from][msg.sender]
-        );
-        allowances[from][msg.sender] = newAllowance;
-        FHE.allowThis(newAllowance);
-        FHE.allow(newAllowance, from);
-        FHE.allow(newAllowance, msg.sender);
-
-        euint64 actualAmount = FHE.select(hasAllowance, amount, FHE.asEuint64(0));
-        return _transfer(from, to, actualAmount);
+        return _transfer(from, to, amount, true);
     }
 
     // ============ View ============
@@ -161,21 +151,31 @@ contract CompliantERC20 is Ownable2Step, ZamaEthereumConfig {
     // ============ Internal ============
 
     /// @dev Branch-free transfer: FHE.select(canTransfer, amount, 0)
-    function _transfer(address from, address to, euint64 amount) internal returns (bool) {
-        ebool canTransfer;
+    function _transfer(address from, address to, euint64 amount, bool delegated) internal returns (bool) {
+        ebool canTransfer = FHE.le(amount, balances[from]);
 
         if (address(complianceChecker) != address(0)) {
             ebool senderCompliant = complianceChecker.checkCompliance(from);
             ebool recipientCompliant = complianceChecker.checkCompliance(to);
-            ebool bothCompliant = FHE.and(senderCompliant, recipientCompliant);
-            ebool hasSufficientBalance = FHE.le(amount, balances[from]);
-            canTransfer = FHE.and(bothCompliant, hasSufficientBalance);
-        } else {
-            canTransfer = FHE.le(amount, balances[from]);
+            canTransfer = FHE.and(canTransfer, FHE.and(senderCompliant, recipientCompliant));
+        }
+
+        euint64 allowanceBefore;
+        if (delegated) {
+            allowanceBefore = allowances[from][msg.sender];
+            canTransfer = FHE.and(canTransfer, FHE.le(amount, allowanceBefore));
+        }
+        euint64 actualAmount = FHE.select(canTransfer, amount, FHE.asEuint64(0));
+
+        if (delegated) {
+            euint64 newAllowance = FHE.sub(allowanceBefore, actualAmount);
+            allowances[from][msg.sender] = newAllowance;
+            FHE.allowThis(newAllowance);
+            FHE.allow(newAllowance, from);
+            FHE.allow(newAllowance, msg.sender);
         }
 
         if (from != to) {
-            euint64 actualAmount = FHE.select(canTransfer, amount, FHE.asEuint64(0));
             euint64 newFromBalance = FHE.sub(balances[from], actualAmount);
             euint64 newToBalance = FHE.add(balances[to], actualAmount);
 

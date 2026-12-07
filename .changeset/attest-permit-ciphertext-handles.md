@@ -19,4 +19,4 @@ Deploy a new `IdentityRegistry` proxy rather than upgrading an existing one. A p
 
 `CompliantERC20` takes an explicit initial minter address. The owner administers the minter role, and only the configured minter can mint. Sepolia deployment configures the app registrar as the token minter.
 
-Token transfers to the sending account preserve its balance. Token minting requires a nonzero `bytes32 mintId`. Each ID can be processed once, and `Minted(mintId, to)` identifies the successful operation.
+Token transfers to the sending account preserve its balance. Token minting requires a nonzero `bytes32 mintId`. Each ID can be processed once, and `Minted(mintId, to, amount)` identifies the successful operation. `processedMints(mintId)` returns the ABI-encoded recipient and amount commitment, or zero when there is no processed mint.

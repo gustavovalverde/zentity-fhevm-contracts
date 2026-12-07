@@ -431,9 +431,9 @@ export interface AttestPermitMessage {
 }
 
 /**
- * Build the `AttestPermit` message that authorizes exactly the given encrypted
- * attributes. Encrypt the attributes for the registry and the user first, then
- * sign this message and give the user the encrypted attributes with the permit.
+ * Build the `AttestPermit` message for the exact encrypted attributes and
+ * consent arguments. Encrypt for the registry and user, hash the wallet's
+ * consent with `getAttestConsentDigest`, and sign the resulting message.
  */
 export function getAttestPermitMessage(params: {
   user: `0x${string}`;
