@@ -11,7 +11,7 @@ import type { HardhatEthers } from "@nomicfoundation/hardhat-ethers/types";
 /** A ciphertext handle as the plugin helpers take it. */
 export type Handle = `0x${string}`;
 
-type Encryptor = Pick<FhevmEncryptClient, "encryptValues">;
+export type Encryptor = Pick<FhevmEncryptClient, "encryptValues">;
 
 type EncryptionTarget = {
   contractAddress: string;
@@ -49,29 +49,23 @@ export async function connectEncryptor({
 }
 
 /**
- * Encrypts the four identity attributes under one input proof, in the order
- * `IdentityRegistry.attestWithPermit` reads them.
+ * Encrypts the identity attributes under one input proof for `userAddress` at
+ * `contractAddress`. The registrar does this, so it knows what it authorizes.
  */
 export async function encryptIdentityAttributes(
   encryptor: Encryptor,
   {
     contractAddress,
     userAddress,
-    birthYearOffset,
-    countryCode,
     complianceLevel,
     isBlacklisted,
   }: EncryptionTarget & {
-    birthYearOffset: number;
-    countryCode: number;
     complianceLevel: number;
     isBlacklisted: boolean;
   },
 ) {
   const { encryptedValues, inputProof } = await encryptor.encryptValues({
     values: [
-      { type: "euint8", value: birthYearOffset },
-      { type: "euint16", value: countryCode },
       { type: "euint8", value: complianceLevel },
       { type: "ebool", value: isBlacklisted },
     ],
@@ -79,10 +73,8 @@ export async function encryptIdentityAttributes(
     userAddress,
   });
   return {
-    birthYearOffset: encryptedValues[0],
-    countryCode: encryptedValues[1],
-    complianceLevel: encryptedValues[2],
-    isBlacklisted: encryptedValues[3],
+    complianceLevel: encryptedValues[0],
+    isBlacklisted: encryptedValues[1],
     inputProof,
   };
 }

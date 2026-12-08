@@ -19,6 +19,11 @@ export const compliantErc20Abi = [
         "internalType": "address",
         "name": "checker",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "initialMinter",
+        "type": "address"
       }
     ],
     "stateMutability": "nonpayable",
@@ -27,6 +32,32 @@ export const compliantErc20Abi = [
   {
     "inputs": [],
     "name": "ComplianceCheckerNotSet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMintId",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMintRecipient",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMinter",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "MintAlreadyProcessed",
     "type": "error"
   },
   {
@@ -75,6 +106,11 @@ export const compliantErc20Abi = [
   {
     "inputs": [],
     "name": "UnauthorizedCiphertext",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UnauthorizedMinter",
     "type": "error"
   },
   {
@@ -131,6 +167,44 @@ export const compliantErc20Abi = [
       }
     ],
     "name": "Mint",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "to",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "Minted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "minter",
+        "type": "address"
+      }
+    ],
+    "name": "MinterUpdated",
     "type": "event"
   },
   {
@@ -331,6 +405,11 @@ export const compliantErc20Abi = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
         "internalType": "address",
         "name": "to",
         "type": "address"
@@ -344,6 +423,19 @@ export const compliantErc20Abi = [
     "name": "mint",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "minter",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -386,6 +478,25 @@ export const compliantErc20Abi = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "processedMints",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "payloadCommitment",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
@@ -401,6 +512,19 @@ export const compliantErc20Abi = [
       }
     ],
     "name": "setComplianceChecker",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newMinter",
+        "type": "address"
+      }
+    ],
+    "name": "setMinter",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

@@ -7,6 +7,7 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  */
 export default buildModule("Confidential", (m) => {
   const deployer = m.getAccount(0);
+  const minter = m.getParameter("minter", deployer);
 
   const implementation = m.contract("IdentityRegistry", [], {
     id: "IdentityRegistry_Implementation",
@@ -22,7 +23,12 @@ export default buildModule("Confidential", (m) => {
   const complianceRules = m.contract("ComplianceRules", [identityRegistry, minComplianceLevel]);
   m.call(identityRegistry, "setAuthorizedPolicy", [complianceRules, true]);
 
-  const compliantErc20 = m.contract("CompliantERC20", ["Zentity Token", "ZTY", complianceRules]);
+  const compliantErc20 = m.contract("CompliantERC20", [
+    "Zentity Token",
+    "ZTY",
+    complianceRules,
+    minter,
+  ]);
   m.call(complianceRules, "setAuthorizedCaller", [compliantErc20, true]);
 
   return { identityRegistry, complianceRules, compliantErc20 };

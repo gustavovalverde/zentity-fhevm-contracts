@@ -297,6 +297,25 @@ export const identityRegistryMirrorAbi = [
         "type": "address"
       }
     ],
+    "name": "currentComplianceGeneration",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      }
+    ],
     "name": "currentLevel",
     "outputs": [
       {
@@ -494,6 +513,30 @@ export const identityRegistryMirrorAbi = [
     ],
     "name": "revokeAttestation",
     "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "expectedGeneration",
+        "type": "uint256"
+      }
+    ],
+    "name": "revokeAttestationForGeneration",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
     "stateMutability": "nonpayable",
     "type": "function"
   },

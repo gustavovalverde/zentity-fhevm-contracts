@@ -92,6 +92,32 @@ async function readsAreTyped() {
   ] as const;
 }
 
+describe("README permit example", () => {
+  it("matches the example body checked against the public TypeScript types", () => {
+    const readme = readFileSync(join(rootDir, "README.md"), "utf8");
+    const example = readme
+      .split("## Attestation permits")[1]
+      ?.split("```ts\n")[1]
+      ?.split("\n```")[0];
+    const fixture = readFileSync(new URL("./permit-example.ts", import.meta.url), "utf8");
+    const body = fixture
+      .split("  // README example body\n")[1]
+      ?.split("  // End README example")[0];
+    const normalized = body
+      ?.split("\n")
+      .map((line) => (line.startsWith("  ") ? line.slice(2) : line))
+      .join("\n")
+      .trim();
+    expect(example?.split("\n\nconst consentDigest")[1]?.trim()).to.equal(
+      normalized?.split("const consentDigest")[1]?.trim(),
+    );
+    expect(example?.split("import {\n")[1]?.split("} from")[0]).to.equal(
+      fixture.split("import {\n")[1]?.split("} from")[0],
+    );
+    expect(example).to.include('import { parseSignature } from "viem";');
+  });
+});
+
 describe("published ABIs", () => {
   it("exports the generated ABI modules with the JSON ABI contents", () => {
     const assertions: AbiTypeAssertions | undefined = undefined;

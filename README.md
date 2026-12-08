@@ -62,6 +62,55 @@ const fullyCompliant = await client.readContract({
 
 The same typed ABIs are available from `@zentity/contracts/abi`. The raw JSON ABIs stay available at `@zentity/contracts/abi/<ContractName>`, for example `@zentity/contracts/abi/IdentityRegistryMirror`; JSON imports are not const-typed.
 
+## Attestation permits
+
+`IdentityRegistry` stores two encrypted attributes for each wallet: the compliance level and the blacklist flag. A registrar authorizes each attestation, and the user's wallet submits it:
+
+1. The registrar encrypts both attributes with the Zama SDK, for the registry address and the user's wallet, under one input proof.
+2. The wallet signs its consent. The registrar signs an EIP-712 `AttestPermit` over the ciphertext handles and the digest of the exact consent arguments. The permit carries no attribute value.
+3. The user's wallet calls `attestWithPermit` with the permit, the signed consent arguments, and the same encrypted attributes.
+
+The registrar signs with the package helpers. Here, `consent` contains the wallet signature components, attribute mask, and consent deadline. The registrar's encryption supplies the two handles and their shared input proof.
+
+```ts
+import {
+  ATTEST_PERMIT_TYPES,
+  type AttestPermitData,
+  getAttestConsentDigest,
+  getAttestPermitDomain,
+  getAttestPermitMessage,
+} from "@zentity/contracts";
+import { parseSignature } from "viem";
+
+const consentDigest = getAttestConsentDigest(consent);
+const signature = await registrarAccount.signTypedData({
+  domain: getAttestPermitDomain(chainId, registryAddress),
+  types: ATTEST_PERMIT_TYPES,
+  primaryType: "AttestPermit",
+  message: getAttestPermitMessage({
+    user,
+    encryptedAttributes,
+    proofSetHash,
+    consentDigest,
+    policyVersion,
+    nonce, // registry.read.nonces([user])
+    deadline: BigInt(deadline),
+  }),
+});
+const { r, s, v, yParity } = parseSignature(signature);
+const permit = {
+  proofSetHash,
+  consentDigest,
+  policyVersion,
+  deadline,
+  v: Number(v ?? (yParity === 0 ? 27n : 28n)),
+  r,
+  s,
+} satisfies AttestPermitData;
+```
+
+Submit the permit together with the original consent arguments and `encryptedAttributes`. When encoding the call with viem, pass the permit and consent deadlines as `bigint`.
+
 ## Networks
 
 | Network | Chain ID | Contract family | Notes |
@@ -94,31 +143,70 @@ The node runs Zama's cleartext FHEVM host contracts, so encrypted values can be 
 
 ### Ethereum Sepolia confidential contracts
 
+Deploy a fresh IdentityRegistry proxy, ComplianceRules, and CompliantERC20. The
+registry initializes its EIP-712 domain at version `3`. Set the intended owner
+and registrar addresses before providing the owner's deployment key. The deploy
+command checks that the key belongs to the expected owner before sending any
+transaction. It grants the configured registrar permission, whether that address
+is the owner or a separate account. The registrar is also the token’s initial
+minter. The token owner can administer the minter role.
+
 ```bash
-CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
-CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x... \
-bun run deploy:sepolia
+export CONFIDENTIAL_CHAIN_OWNER_ADDRESS=0x...
+export CONFIDENTIAL_CHAIN_REGISTRAR_ADDRESS=0x...
+export CONFIDENTIAL_CHAIN_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+CONFIDENTIAL_CHAIN_DEPLOYER_PRIVATE_KEY=0x... bun run deploy:sepolia
 ```
 
-Print app env values:
+A retry resumes the `sepolia-consent-permits-v3` Ignition journal. Consolidation
+and environment export require every future in that journal to succeed,
+including the policy, token, and registrar authorization calls. Preserve the
+journal with the release manifest.
+
+Wait for the deployment transactions to finalize, then run read-only validation
+with the same independently configured owner and registrar addresses. The
+validator checks both roles, the recorded proxy implementation and executable
+runtime, the permit typehash and domain, and the expected owner of each contract, and the registry, policy, and token
+wiring, including the exact token minter.
 
 ```bash
+bun run validate:sepolia
 bun run print:deployments sepolia --env
 ```
 
 ### Base Sepolia mirror
 
+Upgrade the existing proxy in place. Configure the expected owner and registrar
+addresses independently. The upgrade verifies that the signer is the expected
+proxy owner and that the registrar is authorized. It preserves the proxy,
+registrar, and existing entries.
+
 ```bash
-BASE_SEPOLIA_RPC_URL=https://sepolia.base.org \
-BASE_SEPOLIA_PRIVATE_KEY=0x... \
-bun run deploy:base-sepolia
+export BASE_SEPOLIA_OWNER_ADDRESS=0x...
+export BASE_SEPOLIA_REGISTRAR_ADDRESS=0x...
+export BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
+BASE_SEPOLIA_PRIVATE_KEY=0x... bun run upgrade:base-sepolia
 ```
 
-`BASE_SEPOLIA_PRIVATE_KEY` deploys the proxy and owns the initial upgrade/admin role.
-The registrar, the writer identity that records mirrored compliance levels, is set
-in `ignition/parameters/baseSepolia.json`.
-The deploy script validates the deployed proxy, bytecode, owner, registrar, and
-level constants before it exits.
+The `baseSepolia-mirror-generations-v1` Ignition journal records the upgrade.
+Consolidation and environment export require the entire upgrade to succeed
+before reporting the proxy and its new implementation. Preserve the journal
+with the release manifest. If an interruption left the upgrade call initialized
+before it requested a network interaction, the same command clears that call
+through Ignition and resumes with the recorded implementation. An incomplete
+call with a recorded interaction requires investigation before any state is
+cleared.
+
+After finality, validate read-only with the same expected addresses. The
+validator checks both roles, the recorded implementation, and the generation
+getter.
+
+```bash
+bun run validate:base-sepolia
+```
+
+Both validation commands run without a signing key. If the RPC variables are
+unset, they use the public endpoints shown above.
 
 After deployment, configure Zentity with:
 
@@ -130,7 +218,7 @@ NEXT_PUBLIC_ENABLE_BASE_SEPOLIA=true
 ```
 
 `BASE_SEPOLIA_REGISTRAR_PRIVATE_KEY` must correspond to the registrar address
-configured during deployment. The deployed Base Sepolia manifest is shipped as
+configured for release validation. The deployed Base Sepolia manifest is shipped as
 `@zentity/contracts/deployments/baseSepolia`, so application code should use the
 package manifest by default and reserve env address overrides for alternate
 deployments.
@@ -146,6 +234,8 @@ The stable TypeScript surface is:
 - `getIdentityRegistryMirrorAddress()`
 - `getIdentityRegistry()`, `getIdentityRegistryMirror()`, returning `IdentityRegistryContract` and `IdentityRegistryMirrorContract`
 - `attestedOnlyLevel`, `complianceLevels`
+- `ATTEST_PERMIT_TYPES`, `getAttestPermitDomain()`, `getAttestPermitMessage()`, and the `AttestPermitData` type, for registrar permits
+- `CONSENT_TYPES`, `getConsentRevision()`, `ATTR`, and `Purpose`, for user consent and attribute grants
 
 Generated TypeChain sources and Hardhat deployment internals are not part of the public package API.
 

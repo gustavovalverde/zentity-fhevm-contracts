@@ -15,6 +15,11 @@
         "internalType": "address",
         "name": "checker",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "initialMinter",
+        "type": "address"
       }
     ],
     "stateMutability": "nonpayable",
@@ -23,6 +28,32 @@
   {
     "inputs": [],
     "name": "ComplianceCheckerNotSet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMintId",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMintRecipient",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMinter",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "MintAlreadyProcessed",
     "type": "error"
   },
   {
@@ -71,6 +102,11 @@
   {
     "inputs": [],
     "name": "UnauthorizedCiphertext",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UnauthorizedMinter",
     "type": "error"
   },
   {
@@ -127,6 +163,44 @@
       }
     ],
     "name": "Mint",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "to",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "Minted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "minter",
+        "type": "address"
+      }
+    ],
+    "name": "MinterUpdated",
     "type": "event"
   },
   {
@@ -327,6 +401,11 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      },
+      {
         "internalType": "address",
         "name": "to",
         "type": "address"
@@ -340,6 +419,19 @@
     "name": "mint",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "minter",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -382,6 +474,25 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "mintId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "processedMints",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "payloadCommitment",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
@@ -397,6 +508,19 @@
       }
     ],
     "name": "setComplianceChecker",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newMinter",
+        "type": "address"
+      }
+    ],
+    "name": "setMinter",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

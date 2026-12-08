@@ -185,30 +185,6 @@ export const complianceRulesAbi = [
     "type": "function"
   },
   {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "user",
-        "type": "address"
-      },
-      {
-        "internalType": "uint16",
-        "name": "allowedCountry",
-        "type": "uint16"
-      }
-    ],
-    "name": "checkComplianceWithCountry",
-    "outputs": [
-      {
-        "internalType": "ebool",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
     "inputs": [],
     "name": "confidentialProtocolId",
     "outputs": [

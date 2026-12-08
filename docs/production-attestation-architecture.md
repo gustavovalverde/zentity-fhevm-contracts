@@ -131,8 +131,8 @@ The production design should guarantee all of the following:
 5. Revocation must invalidate all outstanding issuance authorizations tied to
    the revoked identity revision.
 6. Grants must not silently carry over across revoke and re-attest cycles.
-7. A compromised browser must not be able to upgrade compliance level, swap
-   country, or clear blacklist status in authoritative state.
+7. A compromised browser must not be able to upgrade compliance level or
+   clear blacklist status in authoritative state.
 
 ## Recommended Lifecycle
 
@@ -141,15 +141,14 @@ The production design should guarantee all of the following:
 Zentity performs identity verification off-chain and derives a canonical
 attestation claim set from the verified source of truth.
 
-This claim set should be minimal and explicit. For the current system, that
-likely includes:
+This claim set should be minimal and explicit. The current system publishes:
 
-- birth year offset or another age-related field
-- country code
-- compliance level
-- blacklist status
+- compliance level (encrypted)
+- blacklist status (encrypted)
 - `proofSetHash`
 - `policyVersion`
+
+Age and country attributes are not part of the on-chain claim set.
 
 The canonical claim set is issuer-owned data, even if the user later controls
 when it is disclosed on-chain.
@@ -191,6 +190,20 @@ The key production rule is:
 
 This is what closes the integrity gap that exists when a registrar signs
 plaintext but the browser publishes arbitrary ciphertexts.
+
+`IdentityRegistry` implements this rule. The registrar encrypts the attributes
+for the user's wallet and signs an `AttestPermit` over the ciphertext handles,
+together with the user, `proofSetHash`, `policyVersion`, nonce, and deadline.
+The EIP-712 domain adds the chain and the registry address. The permit holds no
+attribute value. The binding is exact for these reasons:
+
+- A handle commits to its ZK-proven ciphertext: it is derived from a hash of
+  the ciphertext with its proof.
+- The registry rejects an empty input proof, and `FHE.fromExternal` accepts a
+  handle only with an input proof that the coprocessors signed for this user,
+  this registry, and this chain.
+- The contract recomputes the permit hash from the handles the user submits,
+  so any other ciphertext fails the registrar signature check.
 
 ### 5. Holder-controlled delivery
 
@@ -416,8 +429,6 @@ facts such as:
 
 - compliance level
 - blacklist status
-- country code
-- age-related eligibility fields
 - proof evidence linkage metadata
 
 Those values are derived from verified identity state and must therefore be
@@ -477,8 +488,8 @@ production baseline.
 1. Treat this hybrid model as the target production architecture.
 2. Update the registry design to use revision-scoped grants and restricted
    predicate evaluation.
-3. Replace plaintext-only registrar permits with issuance envelopes that bind
-   the exact encrypted payload.
+3. Extend the registrar permit, which already binds the exact ciphertext
+   handles, with the consent hash and attribute mask of the issuance envelope.
 4. Add explicit user consent receipts covering wallet, chain, contract,
    selected attributes, revision, and expiry.
 5. Move production issuance toward threshold or HSM-backed registrar

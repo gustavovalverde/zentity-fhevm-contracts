@@ -9,7 +9,9 @@ this page focuses on the contracts in this package.
 ## Components
 
 - **IdentityRegistry**
-  - Stores encrypted user attributes (birth year offset, country code, compliance (KYC) level, blacklist status).
+  - Stores two encrypted attributes per user: the compliance (KYC) level and the blacklist status.
+  - Accepts an attestation only with a registrar permit signed over the exact
+    ciphertext handles the user submits. The permit holds no attribute value.
   - Controlled by registrars (typically the backend).
 
 - **ComplianceRules**
@@ -28,8 +30,9 @@ this page focuses on the contracts in this package.
 
 ## High-level flow
 
-1) Registrar attests user data into `IdentityRegistry` on Ethereum Sepolia
-   (encrypted inputs).
+1) The registrar encrypts the user's compliance level and blacklist status for
+   the user's wallet and signs a permit over the ciphertext handles. The user
+   submits both to `IdentityRegistry` on Ethereum Sepolia.
 2) User grants access to `ComplianceRules`.
 3) `ComplianceRules` computes encrypted compliance results.
 4) `CompliantERC20` calls `ComplianceRules` to decide transfer eligibility.
@@ -59,8 +62,9 @@ flowchart TB
     KMS[(KMS Verifier)]
   end
 
-  UI -->|user data| Backend
-  Backend -->|encrypt and attestIdentity| IR
+  UI -->|request attestation| Backend
+  Backend -->|encrypted inputs + permit| UI
+  UI -->|attestWithPermit| IR
   Backend -->|recordCompliance / revokeAttestation| Mirror
   UI -->|grantAccessTo| IR
   IR -->|allow access| CR
@@ -89,9 +93,11 @@ sequenceDiagram
   participant CR as ComplianceRules
   participant Token as CompliantERC20
 
-  User->>Backend: Provide identity attributes
-  Backend->>Backend: Encrypt (externalEuint*, inputProof)
-  Backend->>IR: attestIdentity(handles, proof)
+  User->>Backend: Request attestation for a wallet
+  Backend->>Backend: Encrypt level and blacklist flag (handles, inputProof)
+  Backend->>Backend: Sign AttestPermit over the handles
+  Backend-->>User: Encrypted inputs + permit (no attribute values)
+  User->>IR: attestWithPermit(permit, encrypted inputs)
 
   User->>IR: grantAccessTo(CR)
 

@@ -16,13 +16,10 @@ interface IComplianceRules {
     /// @notice Check if user passes compliance (level + blacklist)
     function checkCompliance(address user) external returns (ebool);
 
-    /// @notice Check compliance with additional country restriction
-    function checkComplianceWithCountry(address user, uint16 allowedCountry) external returns (ebool);
-
-    /// @notice Get the last cached compliance result
+    /// @notice Get the current cached result, or the zero handle if no current result exists
     function getComplianceResult(address user) external view returns (ebool);
 
-    /// @notice Whether a cached compliance result exists
+    /// @notice Whether the cache matches the current attestation ID, revision, and minimum-level policy
     function hasComplianceResult(address user) external view returns (bool);
 
     function minComplianceLevel() external view returns (uint8);

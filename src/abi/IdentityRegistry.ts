@@ -73,6 +73,17 @@ export const identityRegistryAbi = [
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "attributeMask",
+        "type": "uint8"
+      }
+    ],
+    "name": "InvalidAttributeMask",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "InvalidInitialization",
     "type": "error"
@@ -80,6 +91,16 @@ export const identityRegistryAbi = [
   {
     "inputs": [],
     "name": "InvalidPermit",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidPermitConsent",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "MissingInputProof",
     "type": "error"
   },
   {
@@ -216,6 +237,18 @@ export const identityRegistryAbi = [
         "internalType": "address",
         "name": "user",
         "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "attestationId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "permitHash",
+        "type": "bytes32"
       }
     ],
     "name": "IdentityAttested",
@@ -364,19 +397,6 @@ export const identityRegistryAbi = [
   },
   {
     "inputs": [],
-    "name": "ATTR_BIRTH_YEAR",
-    "outputs": [
-      {
-        "internalType": "uint8",
-        "name": "",
-        "type": "uint8"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
     "name": "ATTR_BLACKLIST",
     "outputs": [
       {
@@ -391,19 +411,6 @@ export const identityRegistryAbi = [
   {
     "inputs": [],
     "name": "ATTR_COMPLIANCE",
-    "outputs": [
-      {
-        "internalType": "uint8",
-        "name": "",
-        "type": "uint8"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "ATTR_COUNTRY",
     "outputs": [
       {
         "internalType": "uint8",
@@ -452,28 +459,13 @@ export const identityRegistryAbi = [
       {
         "components": [
           {
-            "internalType": "uint8",
-            "name": "birthYearOffset",
-            "type": "uint8"
-          },
-          {
-            "internalType": "uint16",
-            "name": "countryCode",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint8",
-            "name": "complianceLevel",
-            "type": "uint8"
-          },
-          {
-            "internalType": "bool",
-            "name": "isBlacklisted",
-            "type": "bool"
+            "internalType": "bytes32",
+            "name": "proofSetHash",
+            "type": "bytes32"
           },
           {
             "internalType": "bytes32",
-            "name": "proofSetHash",
+            "name": "consentDigest",
             "type": "bytes32"
           },
           {
@@ -533,16 +525,6 @@ export const identityRegistryAbi = [
       },
       {
         "components": [
-          {
-            "internalType": "externalEuint8",
-            "name": "birthYearOffset",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "externalEuint16",
-            "name": "countryCode",
-            "type": "bytes32"
-          },
           {
             "internalType": "externalEuint8",
             "name": "complianceLevel",
@@ -701,25 +683,6 @@ export const identityRegistryAbi = [
         "type": "address"
       }
     ],
-    "name": "getBirthYearOffset",
-    "outputs": [
-      {
-        "internalType": "euint8",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "user",
-        "type": "address"
-      }
-    ],
     "name": "getBlacklistStatus",
     "outputs": [
       {
@@ -743,25 +706,6 @@ export const identityRegistryAbi = [
     "outputs": [
       {
         "internalType": "euint8",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "user",
-        "type": "address"
-      }
-    ],
-    "name": "getCountryCode",
-    "outputs": [
-      {
-        "internalType": "euint16",
         "name": "",
         "type": "bytes32"
       }
@@ -940,30 +884,6 @@ export const identityRegistryAbi = [
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "user",
-        "type": "address"
-      },
-      {
-        "internalType": "uint16",
-        "name": "country",
-        "type": "uint16"
-      }
-    ],
-    "name": "isFromCountry",
-    "outputs": [
-      {
-        "internalType": "ebool",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -1156,6 +1076,30 @@ export const identityRegistryAbi = [
     ],
     "name": "revokeIdentityFor",
     "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "expectedAttestationId",
+        "type": "uint256"
+      }
+    ],
+    "name": "revokeIdentityForAttestation",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "revoked",
+        "type": "bool"
+      }
+    ],
     "stateMutability": "nonpayable",
     "type": "function"
   },

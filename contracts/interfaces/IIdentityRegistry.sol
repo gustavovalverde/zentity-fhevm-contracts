@@ -2,7 +2,7 @@
 // solhint-disable func-name-mixedcase
 pragma solidity ^0.8.27;
 
-import {euint8, euint16, ebool, externalEuint8, externalEuint16, externalEbool} from "@fhevm/solidity/lib/FHE.sol";
+import {euint8, ebool, externalEuint8, externalEbool} from "@fhevm/solidity/lib/FHE.sol";
 
 /// @title IIdentityRegistry
 /// @author Gustavo Valverde
@@ -14,8 +14,6 @@ interface IIdentityRegistry {
     /// @notice Purpose of an attribute access grant (on-chain equivalent of OAuth scopes)
     enum Purpose {
         COMPLIANCE_CHECK,
-        AGE_VERIFICATION,
-        NATIONALITY_CHECK,
         TRANSFER_GATING,
         AUDIT
     }
@@ -23,7 +21,7 @@ interface IIdentityRegistry {
     // ============ Events ============
 
     /// @notice Emitted when an identity is attested via registrar permit
-    event IdentityAttested(address indexed user);
+    event IdentityAttested(address indexed user, uint256 indexed attestationId, bytes32 indexed permitHash);
 
     /// @notice Emitted when an identity attestation is revoked
     event IdentityRevoked(address indexed user);
@@ -42,12 +40,12 @@ interface IIdentityRegistry {
     // ============ Structs ============
 
     /// @notice Registrar-signed permit data for user-submitted attestation
+    /// @dev The registrar's signature also covers the ciphertext handles in the
+    ///      `EncryptedIdentityAttributes` submitted with the permit, so the permit
+    ///      authorizes exactly those ciphertexts and carries no attribute values.
     struct AttestPermitData {
-        uint8 birthYearOffset;
-        uint16 countryCode;
-        uint8 complianceLevel;
-        bool isBlacklisted;
         bytes32 proofSetHash;
+        bytes32 consentDigest;
         uint32 policyVersion;
         uint256 deadline;
         uint8 v;
@@ -55,10 +53,8 @@ interface IIdentityRegistry {
         bytes32 s;
     }
 
-    /// @notice User-encrypted identity attributes bound to this registry and caller
+    /// @notice Registrar-encrypted identity attributes bound to this registry and the user
     struct EncryptedIdentityAttributes {
-        externalEuint8 birthYearOffset;
-        externalEuint16 countryCode;
         externalEuint8 complianceLevel;
         externalEbool isBlacklisted;
         bytes inputProof;
@@ -74,6 +70,7 @@ interface IIdentityRegistry {
 
     /// @notice Thrown when the EIP-712 permit or consent signature is invalid
     error InvalidPermit();
+    error InvalidPermitConsent();
 
     /// @notice Thrown when a non-authorized contract calls a compliance predicate
     error UnauthorizedPolicy();
@@ -87,10 +84,18 @@ interface IIdentityRegistry {
     /// @notice Thrown when caller lacks FHE permission for encrypted data
     error AccessProhibited();
 
+    /// @notice Thrown when encrypted attributes arrive without a coprocessor input proof
+    error MissingInputProof();
+
+    /// @notice Thrown when an attribute mask sets bits outside `ATTR_ALL`
+    error InvalidAttributeMask(uint8 attributeMask);
+
     // ============ Attestation with Permit ============
 
     /// @notice Attest identity with registrar permit and optional user consent
-    /// @dev v3: allows re-attestation (increments revision). Consent signature is
+    /// @dev The permit signature covers the ciphertext handles in `encryptedAttributes`,
+    ///      so a permit cannot authorize any other ciphertexts. Allows re-attestation
+    ///      (increments revision). Consent signature is
     ///      optional (set consentV=0 to skip). When provided, the contract verifies
     ///      the user signed a consent covering attributeMask, chainId, and the
     ///      target attestation revision (current revision for first attestation,
@@ -114,11 +119,17 @@ interface IIdentityRegistry {
     /// @param user Address of the user to revoke
     function revokeIdentityFor(address user) external;
 
+    /// @notice Revoke only the specified current attestation (registrar-only)
+    /// @param user Address of the user to revoke
+    /// @param expectedAttestationId Nonzero ID of the attestation to revoke
+    /// @return revoked Whether the attestation was current and revoked
+    function revokeIdentityForAttestation(address user, uint256 expectedAttestationId) external returns (bool revoked);
+
     // ============ Per-Attribute Access Grants ============
 
     /// @notice Grant FHE access to specific attributes for a stated purpose
     /// @param grantee Address receiving access permission
-    /// @param attributeMask Bitmask: 0x01=birthYear, 0x02=country, 0x04=compliance, 0x08=blacklist
+    /// @param attributeMask Bitmask: 0x04=compliance, 0x08=blacklist. Other bits revert.
     /// @param purpose Why access is needed (on-chain audit trail)
     function grantAttributeAccess(address grantee, uint8 attributeMask, Purpose purpose) external;
 
@@ -143,12 +154,6 @@ interface IIdentityRegistry {
     /// @return Encrypted boolean result
     function hasMinComplianceLevel(address user, uint8 minLevel) external returns (ebool);
 
-    /// @notice Check if user is from a specific country
-    /// @param user Address to check
-    /// @param country ISO 3166-1 numeric country code
-    /// @return Encrypted boolean result
-    function isFromCountry(address user, uint16 country) external returns (ebool);
-
     /// @notice Check if user is not blacklisted
     /// @param user Address to check
     /// @return Encrypted boolean (true if NOT blacklisted)
@@ -158,12 +163,6 @@ interface IIdentityRegistry {
 
     /// @notice Check if a user has a valid attestation
     function isAttested(address user) external view returns (bool);
-
-    /// @notice Get user's encrypted birth year offset (caller must have FHE ACL access)
-    function getBirthYearOffset(address user) external view returns (euint8);
-
-    /// @notice Get user's encrypted country code (caller must have FHE ACL access)
-    function getCountryCode(address user) external view returns (euint16);
 
     /// @notice Get user's encrypted compliance level (caller must have FHE ACL access)
     function getComplianceLevel(address user) external view returns (euint8);
@@ -204,8 +203,6 @@ interface IIdentityRegistry {
 
     // ============ Constants ============
 
-    function ATTR_BIRTH_YEAR() external pure returns (uint8);
-    function ATTR_COUNTRY() external pure returns (uint8);
     function ATTR_COMPLIANCE() external pure returns (uint8);
     function ATTR_BLACKLIST() external pure returns (uint8);
     function ATTR_ALL() external pure returns (uint8);

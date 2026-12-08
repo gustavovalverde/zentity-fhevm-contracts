@@ -11,14 +11,21 @@ import {IComplianceRules} from "../interfaces/IComplianceRules.sol";
 /// @author Gustavo Valverde
 /// @notice Compliance aggregation contract combining registry checks via FHE.and()
 /// @dev Not proxied — can be redeployed independently. Delegates to the registry's
-///      combined checkCompliance() for the standard case, and composes individual
-///      checks for country-restricted scenarios.
+///      combined checkCompliance() (level + blacklist).
 contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
     IIdentityRegistry public immutable identityRegistry;
 
     uint8 public minComplianceLevel;
 
-    mapping(address user => ebool result) private complianceResults;
+    struct CachedCompliance {
+        ebool result;
+        uint256 attestationId;
+        uint256 attestationRevision;
+        uint256 policyRevision;
+    }
+
+    uint256 private policyRevision;
+    mapping(address user => CachedCompliance result) private complianceResults;
     mapping(address caller => bool authorized) public authorizedCallers;
 
     modifier onlyAuthorizedOrSelf(address user) {
@@ -40,7 +47,10 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
     // ============ Admin ============
 
     function setMinComplianceLevel(uint8 newLevel) external onlyOwner {
-        minComplianceLevel = newLevel;
+        if (newLevel != minComplianceLevel) {
+            minComplianceLevel = newLevel;
+            policyRevision++;
+        }
         emit MinComplianceLevelUpdated(newLevel);
     }
 
@@ -64,40 +74,35 @@ contract ComplianceRules is IComplianceRules, Ownable2Step, ZamaEthereumConfig {
     }
 
     /// @inheritdoc IComplianceRules
-    function checkComplianceWithCountry(
-        address user,
-        uint16 allowedCountry
-    ) external onlyAuthorizedOrSelf(user) returns (ebool) {
-        if (!identityRegistry.isAttested(user)) {
-            return _storeResult(user, FHE.asEbool(false));
-        }
-
-        // Combined level + blacklist check
-        ebool baseCompliance = identityRegistry.checkCompliance(user, minComplianceLevel);
-        // Additional country restriction
-        ebool isFromAllowedCountry = identityRegistry.isFromCountry(user, allowedCountry);
-
-        ebool result = FHE.and(baseCompliance, isFromAllowedCountry);
-
-        return _storeResult(user, result);
-    }
-
-    /// @inheritdoc IComplianceRules
     function getComplianceResult(address user) external view returns (ebool) {
-        ebool result = complianceResults[user];
+        if (!_hasCurrentResult(user)) return ebool.wrap(bytes32(0));
+        ebool result = complianceResults[user].result;
         if (!FHE.isSenderAllowed(result)) revert AccessProhibited();
         return result;
     }
 
     /// @inheritdoc IComplianceRules
     function hasComplianceResult(address user) external view returns (bool) {
-        return FHE.isInitialized(complianceResults[user]);
+        return _hasCurrentResult(user);
     }
 
     // ============ Internal ============
 
+    function _hasCurrentResult(address user) private view returns (bool) {
+        CachedCompliance storage cached = complianceResults[user];
+        return FHE.isInitialized(cached.result)
+            && cached.policyRevision == policyRevision
+            && cached.attestationId == identityRegistry.currentAttestationId(user)
+            && cached.attestationRevision == identityRegistry.revisions(user);
+    }
+
     function _storeResult(address user, ebool result) internal returns (ebool) {
-        complianceResults[user] = result;
+        complianceResults[user] = CachedCompliance(
+            result,
+            identityRegistry.currentAttestationId(user),
+            identityRegistry.revisions(user),
+            policyRevision
+        );
         FHE.allowThis(result);
         FHE.allow(result, msg.sender);
         emit ComplianceChecked(user);

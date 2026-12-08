@@ -1,11 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  type ChainId,
-  type ContractName,
-  chainIdByNetwork,
-  type NetworkName,
-} from "../src/contract-names.js";
+import type { ChainId, ContractName, NetworkName } from "../src/contract-names.js";
 
 export const rootDir = join(import.meta.dirname, "..");
 
@@ -13,7 +8,9 @@ export const rootDir = join(import.meta.dirname, "..");
 export type DeploymentManifest = {
   network: NetworkName;
   chainId: ChainId;
-  contracts: Partial<Record<ContractName, { address: string; txHash?: string }>>;
+  contracts: Partial<
+    Record<ContractName, { address: string; implementationAddress?: string; txHash?: string }>
+  >;
 };
 
 /** The Ignition future that holds each published address (the proxy, for upgradeable contracts). */
@@ -24,9 +21,14 @@ export const ignitionFutureIds: Record<ContractName, string> = {
   IdentityRegistryMirror: "IdentityRegistryMirror#IdentityRegistryMirror",
 };
 
-/** Ignition's default deployment directory for the network's chain. */
-export function ignitionDeploymentDir(network: NetworkName): string {
-  return join(rootDir, "ignition", "deployments", `chain-${chainIdByNetwork[network]}`);
+export const sepoliaReleaseId = "sepolia-consent-permits-v3";
+
+export function mirrorUpgradeDeploymentId(network: "localhost" | "baseSepolia"): string {
+  return `${network}-mirror-generations-v1`;
+}
+
+export function ignitionDeploymentDir(deploymentId: string): string {
+  return join(rootDir, "ignition", "deployments", deploymentId);
 }
 
 export function manifestPath(network: NetworkName): string {
