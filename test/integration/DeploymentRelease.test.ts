@@ -31,10 +31,8 @@ async function deployRecordedProxy(artifactPath: string, initializer: string[]) 
 
 describe("Consent-bound permit release commands", () => {
   it("documents the exact exported permit fields and consent binding", () => {
-    const changeset = readFileSync(
-      new URL("../../.changeset/attest-permit-ciphertext-handles.md", import.meta.url),
-      "utf8",
-    );
+    // Read the changelog, not the changeset: versioning deletes the changeset.
+    const changeset = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
     const fields = ATTEST_PERMIT_TYPES.AttestPermit.map(({ type, name }) => `${type} ${name}`);
     expect(changeset).to.include(`AttestPermit(${fields.join(",")})`);
     expect(changeset).to.include("consent digest");
