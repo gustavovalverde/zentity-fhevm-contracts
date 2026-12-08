@@ -20,9 +20,9 @@ describe("address helpers", () => {
 
   it("returns sepolia addresses from deployments", () => {
     const addresses = getContractAddresses("sepolia");
-    expect(addresses.IdentityRegistry).to.equal("0x79f24b1100691FbE00b338bFB3977a1A7AE742D1");
-    expect(addresses.ComplianceRules).to.equal("0x3685BE535C9b4B5A162a8697DB000461795EFDF7");
-    expect(addresses.CompliantERC20).to.equal("0xd9bD2B8728975Ec090479D38D735e41C19FD5840");
+    expect(addresses.IdentityRegistry).to.equal("0x454492bd6Dfa5B5936bcf92aDFC6B711395EC677");
+    expect(addresses.ComplianceRules).to.equal("0x9962be61b158B67A4bb500D5A132A964ed0aFDa5");
+    expect(addresses.CompliantERC20).to.equal("0x9dc0C888D93aCe7F9D446125C8dDFcE8647Da3f8");
   });
 
   it("returns base sepolia mirror address from deployments", () => {
@@ -43,7 +43,7 @@ describe("address helpers", () => {
       },
     });
     expect(addresses.IdentityRegistry).to.equal("0x0000000000000000000000000000000000000099");
-    expect(addresses.ComplianceRules).to.equal("0x3685BE535C9b4B5A162a8697DB000461795EFDF7");
+    expect(addresses.ComplianceRules).to.equal("0x9962be61b158B67A4bb500D5A132A964ed0aFDa5");
   });
 
   it("resolves by chainId with overrides", () => {
@@ -53,12 +53,12 @@ describe("address helpers", () => {
       },
     });
     expect(addresses.CompliantERC20).to.equal("0x0000000000000000000000000000000000000042");
-    expect(addresses.IdentityRegistry).to.equal("0x79f24b1100691FbE00b338bFB3977a1A7AE742D1");
+    expect(addresses.IdentityRegistry).to.equal("0x454492bd6Dfa5B5936bcf92aDFC6B711395EC677");
   });
 
   it("exports chainId-keyed deployment manifests", () => {
     expect(deployments[chainIdByNetwork.sepolia]?.contracts.IdentityRegistry.address).to.equal(
-      "0x79f24b1100691FbE00b338bFB3977a1A7AE742D1",
+      "0x454492bd6Dfa5B5936bcf92aDFC6B711395EC677",
     );
     expect(deployments[chainIdByNetwork.hardhat]?.contracts.ComplianceRules.address).to.equal(
       "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
